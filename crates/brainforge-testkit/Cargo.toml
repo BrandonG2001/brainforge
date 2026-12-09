@@ -1,0 +1,32 @@
+[package]
+name = "brainforge-testkit"
+description = "Synthetic vault generator for BrainForge tests and benchmarks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# CLI-only (vaultgen): application-level errors and argument parsing.
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+# Small, seedable RNG for deterministic note content.
+fastrand = "2.5.0"
+# Parallel note rendering and writing.
+rayon = "1.12.0"
+# Library error type.
+thiserror = "2.0.21"
+
+[dev-dependencies]
+# Statistical benchmarks; temporary directories for file-system tests.
+criterion = "0.8.2"
+tempfile = "3.27.0"
+
+[[bench]]
+name = "generate"
+harness = false

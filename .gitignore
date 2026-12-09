@@ -1,0 +1,16 @@
+# Build output
+/target
+
+# Secrets
+.env
+.env.*
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db

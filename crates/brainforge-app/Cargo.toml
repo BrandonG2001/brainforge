@@ -1,0 +1,38 @@
+[package]
+name = "brainforge-app"
+description = "BrainForge desktop application."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "brainforge"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Application-level errors with context.
+anyhow = "1.0.105"
+# Platform data directory for log files.
+directories = "6.0.0"
+# GUI framework (egui + native window).
+eframe = "0.38.0"
+egui = "0.38.0"
+# Structured logging to a rolling file.
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+# Headless GUI tests; temporary directories for log tests.
+egui_kittest = { version = "0.38.0", features = ["eframe"] }
+tempfile = "3.27.0"
+
+[build-dependencies]
+# Embeds the icon into the Windows executable.
+winresource = "0.1.34"

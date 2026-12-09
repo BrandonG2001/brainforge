@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to BrainForge are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Cargo workspace with crates `brainforge-core`, `brainforge-markdown`, `brainforge-search`,
+  `brainforge-plugin`, `brainforge-app` and `brainforge-testkit`.
+- Desktop window (`brainforge` binary) with dark theme by default and Ctrl+scroll zoom.
+- Application icon, embedded in the Windows executable and set as the window icon.
+- Logging to a daily rolling file in the platform data directory, configurable with `RUST_LOG`.
+- `brainforge-testkit`: deterministic, parallel synthetic vault generator, the `vaultgen` CLI,
+  and `criterion` benchmarks.
+- GitHub Actions CI: format, clippy, tests, docs and benchmark build on Windows x86-64,
+  Linux x86-64 and Linux ARM64.
+- Dual MIT / Apache-2.0 license.
