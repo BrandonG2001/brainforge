@@ -57,6 +57,9 @@ fn harness(fixture: &Fixture, clipboard: FakeClipboard) -> Harness<'static, Work
     let opener = move |target: &str| opened.borrow_mut().push(target.to_owned());
     Harness::builder()
         .with_size(vec2(1200.0, 800.0))
+        // The 500 ms poll timer and background searches can each add a repaint on a
+        // slow machine; allow enough frames for those to settle.
+        .with_max_steps(16)
         .build_ui_state(
             move |ui, workspace: &mut Workspace| {
                 let ctx = ui.ctx().clone();
