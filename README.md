@@ -6,7 +6,19 @@ BrainForge is a fast, local-first Markdown knowledge base written in Rust. It wo
 folder of plain `.md` files (a vault), links notes with `[[wikilinks]]`, and is designed to
 open existing Obsidian vaults without conversion.
 
-**Status:** early development (roadmap Phase 0). The app currently opens an empty window.
+**Status:** early development. The vault engine (`brainforge-core`) indexes vaults, resolves
+links and updates them on rename; the app currently opens an empty window.
+
+## Performance
+
+Opening a generated 10,000-note vault (`cargo bench -p brainforge-core --bench vault`):
+
+| Case | Time |
+| --- | --- |
+| Without metadata cache (every note parsed) | ~93 ms |
+| With metadata cache | ~34 ms |
+
+Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 
 ## Platforms
 
