@@ -197,8 +197,22 @@ impl<F: VaultFs> Vault<F> {
     ///
     /// Returns [`VaultError::AlreadyExists`] if the path is taken, or [`VaultError::Io`].
     pub fn create_note(&mut self, path: &VaultPath, contents: &str) -> VaultResult<FileId> {
+        self.create_file(path, contents.as_bytes())
+    }
+
+    /// Create any file, such as an attachment (and missing folders), and index it.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - New file's path, e.g. from [`Vault::attachment_path`]
+    /// * `contents` - File bytes
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::AlreadyExists`] if the path is taken, or [`VaultError::Io`].
+    pub fn create_file(&mut self, path: &VaultPath, contents: &[u8]) -> VaultResult<FileId> {
         self.fs
-            .create_new(path, contents.as_bytes())
+            .create_new(path, contents)
             .map_err(|error| io_error(path, error))?;
         self.reindex_file(path)
     }
@@ -739,6 +753,19 @@ mod tests {
             .unwrap();
 
         assert_eq!(free, path("Notes/assets/img 2.png"));
+    }
+
+    #[test]
+    fn create_file_writes_bytes_and_indexes_them() {
+        let mut vault = vault(&[("n.md", "![[pic.png]]")]);
+
+        let id = vault
+            .create_file(&path("pic.png"), &[0x89, b'P', b'N', b'G'])
+            .unwrap();
+
+        assert_eq!(vault.index().path(id), Some(&path("pic.png")));
+        let note = vault.index().id(&path("n.md")).unwrap();
+        assert_eq!(vault.index().outgoing(note).next().unwrap().1, Some(id));
     }
 
     #[test]

@@ -8,7 +8,36 @@ open existing Obsidian vaults without conversion.
 
 **Status:** early development. The vault engine (`brainforge-core`) indexes vaults, resolves
 links and updates them on rename; the Markdown parser (`brainforge-markdown`) covers
-Obsidian's syntax. The app currently opens an empty window.
+Obsidian's syntax, including Mermaid diagrams and safe HTML. The app opens and creates
+vaults and edits notes in source, live preview or reading view.
+
+## Using the app
+
+- **Vaults:** the start screen opens a folder as a vault, creates a new one, or reopens a
+  recent one. The last vault reopens at startup (Settings, in the ribbon, turns this off).
+- **Layout:** ribbon on the far left, file explorer, tabs in the center, backlinks and
+  outline on the right, status bar with word count and view mode at the bottom.
+- **Themes:** dark (default), light, dark blue and gray, in Settings. Ctrl+scroll zooms.
+- **Notes save automatically** two seconds after you stop typing. If a note changes on
+  disk while you have unsaved edits, BrainForge asks which version to keep instead of
+  overwriting; on exit an unresolved conflict is saved as `Note (conflicted copy).md`.
+- **Files:** images, PDFs and audio open in tabs; video opens in your system player.
+  Drop files on a note or paste an image with Ctrl+V to add them to the attachment folder.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+N / Ctrl+W / Ctrl+S | New note / close tab / save now |
+| Ctrl+E | Switch between editing and reading view |
+| Ctrl+B, Ctrl+I | Bold, italic |
+| Ctrl+Shift+K, Ctrl+Shift+H, Ctrl+Shift+X | Inline code, highlight, strikethrough |
+| Ctrl+L | Toggle checklist item |
+| Ctrl+0 ... Ctrl+6 | Remove heading / heading level 1-6 |
+| Tab, Shift+Tab | Indent, outdent list items |
+| Ctrl+F, Ctrl+H, F3 | Find, replace, next match |
+| Ctrl+D, Alt+click, Ctrl+Alt+Up/Down | Add cursors |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| `[[`, `#` | Autocomplete note names, tags |
+| Ctrl+click, Ctrl+hover | Follow a link, preview a link |
 
 ## Performance
 
@@ -26,6 +55,18 @@ Parsing (`cargo bench -p brainforge-markdown --bench parse`), single thread:
 | Metadata extraction (`extract_metadata`) | ~150 MiB/s |
 | Full syntax tree (`parse_document`) | ~113 MiB/s |
 
+Editor and rendering (`cargo bench -p brainforge-app --bench editor` and
+`cargo bench -p brainforge-markdown --bench parse -- extras`):
+
+| Operation | Time |
+| --- | --- |
+| Type one character in a 10,000-line note | ~0.5 µs |
+| Classify all lines of a 10,000-line note for live preview | ~0.1 ms |
+| Find every match in a 10,000-line note | ~0.36 ms |
+| Render one rich line for live preview | ~4.5 µs |
+| Render a Mermaid flowchart to SVG | ~0.5 ms |
+| Sanitize an HTML block | ~7 µs |
+
 Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 
 ## Platforms
@@ -40,10 +81,10 @@ Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 
 Requires the latest stable Rust toolchain ([rustup.rs](https://rustup.rs)).
 
-On Debian/Ubuntu, install the windowing libraries first:
+On Debian/Ubuntu, install the windowing and audio (ALSA) libraries first:
 
 ```sh
-sudo apt-get install libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
+sudo apt-get install libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libasound2-dev
 ```
 
 Then:
@@ -62,7 +103,7 @@ cargo bench --workspace                      # run benchmarks
 | `brainforge-markdown` | Obsidian-flavored Markdown parsing |
 | `brainforge-search` | Full-text search index and query language |
 | `brainforge-plugin` | WASM plugin host and API |
-| `brainforge-app` | Desktop application (`brainforge` binary) |
+| `brainforge-app` | Desktop application (`brainforge` binary): picker, workspace, editor, viewers |
 | `brainforge-testkit` | Synthetic vault generator for tests and benchmarks |
 
 ## Test vaults

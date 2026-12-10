@@ -4,12 +4,10 @@
 // console so panics and logs are visible while developing.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod app;
-mod logging;
-
 use anyhow::{Result, anyhow};
 
-use crate::app::{APP_NAME, BrainForgeApp};
+use brainforge_app::app::{self, APP_NAME, BrainForgeApp};
+use brainforge_app::logging;
 
 fn main() -> Result<()> {
     // Bound to a name (not `_`) so the guard lives until `main` returns and flushes logs.

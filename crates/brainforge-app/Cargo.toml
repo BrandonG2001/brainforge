@@ -8,9 +8,17 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+[lib]
+name = "brainforge_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "brainforge"
 path = "src/main.rs"
+
+[[bench]]
+name = "editor"
+harness = false
 
 [lints]
 workspace = true
@@ -18,17 +26,43 @@ workspace = true
 [dependencies]
 # Application-level errors with context.
 anyhow = "1.0.105"
-# Platform data directory for log files.
+# Clipboard images for pasting screenshots into notes.
+arboard = "3.7"
+# Vault engine and Markdown parsing.
+brainforge-core = { path = "../brainforge-core" }
+brainforge-markdown = { path = "../brainforge-markdown" }
+# Platform config and data directories.
 directories = "6.0.0"
 # GUI framework (egui + native window).
 eframe = "0.38.0"
 egui = "0.38.0"
+# Image and SVG loaders for egui (attachments, Mermaid diagrams).
+egui_extras = { version = "0.38.0", features = ["svg", "image", "file"] }
+# Pure-Rust PDF rasterizer for the PDF viewer.
+hayro = "0.10"
+# Image decoding/encoding (viewer formats, PNG for pasted images).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# Opens links and videos in the system's default application.
+open = "5.4"
+# Renders PDF pages in parallel.
+rayon = "1.12.0"
+# Native folder picker.
+rfd = "0.18"
+# Audio playback for the audio viewer.
+rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+# Rope text buffer for the editor (fast edits in large notes).
+ropey = { version = "1.6.1", default-features = false, features = ["simd", "cr_lines"] }
+# App settings file.
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
 # Structured logging to a rolling file.
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+# Benchmarks (`cargo bench`).
+criterion = "0.8.2"
 # Headless GUI tests; temporary directories for log tests.
 egui_kittest = { version = "0.38.0", features = ["eframe"] }
 tempfile = "3.27.0"
