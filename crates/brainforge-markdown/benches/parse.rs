@@ -6,7 +6,9 @@
 use std::hint::black_box;
 use std::num::NonZeroUsize;
 
-use brainforge_markdown::{extract_metadata, parse_document};
+use brainforge_markdown::{
+    CodeTheme, extract_metadata, html_runs, parse_document, render_mermaid, sanitize_html,
+};
 use brainforge_testkit::VaultSpec;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
@@ -46,5 +48,22 @@ fn bench_parse(criterion: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_parse);
+const FLOWCHART: &str = "graph TD\n    A[Start] --> B{Ready?}\n    B -->|yes| C[Ship]\n    B -->|no| D[Fix]\n    D --> B\n";
+const HTML: &str = "<div><b>Bold</b> <i>italic</i> <a href=\"https://example.com\" onclick=\"x()\">link</a><script>alert(1)</script><ul><li>one</li><li>two</li></ul></div>";
+
+fn bench_extras(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("extras");
+    group.bench_function("mermaid_flowchart", |bencher| {
+        bencher.iter(|| render_mermaid(black_box(FLOWCHART), CodeTheme::Dark));
+    });
+    group.bench_function("sanitize_html", |bencher| {
+        bencher.iter(|| sanitize_html(black_box(HTML)));
+    });
+    group.bench_function("html_runs", |bencher| {
+        bencher.iter(|| html_runs(black_box(HTML)));
+    });
+    group.finish();
+}
+
+criterion_group!(benches, bench_parse, bench_extras);
 criterion_main!(benches);
