@@ -54,6 +54,8 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "f
 ropey = { version = "1.6.1", default-features = false, features = ["simd", "cr_lines"] }
 # App settings file.
 serde = { version = "1.0.230", features = ["derive"] }
+# Bookmarks (`.obsidian/bookmarks.json`) and the saved workspace layout.
+serde_json = "1.0.157"
 toml = "1.2.3"
 # Structured logging to a rolling file.
 tracing = "0.1.44"

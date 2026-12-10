@@ -1,5 +1,6 @@
 //! App-wide settings stored in the platform config folder: theme, zoom, recent vaults.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ pub struct AppConfig {
     zoom: f32,
     recent_vaults: Vec<PathBuf>,
     reopen_last_vault: bool,
+    /// Hotkeys changed from the defaults: command id to shortcut texts.
+    hotkeys: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for AppConfig {
@@ -34,6 +37,7 @@ impl Default for AppConfig {
             zoom: 1.0,
             recent_vaults: Vec::new(),
             reopen_last_vault: true,
+            hotkeys: BTreeMap::new(),
         }
     }
 }
@@ -95,6 +99,16 @@ impl AppConfig {
     /// Change the UI zoom factor.
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom = zoom;
+    }
+
+    /// Hotkeys changed from the defaults (see [`crate::commands::Hotkeys::overrides`]).
+    pub fn hotkeys(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.hotkeys
+    }
+
+    /// Replace the changed hotkeys.
+    pub fn set_hotkeys(&mut self, hotkeys: BTreeMap<String, Vec<String>>) {
+        self.hotkeys = hotkeys;
     }
 
     /// Recently opened vaults, most recent first.

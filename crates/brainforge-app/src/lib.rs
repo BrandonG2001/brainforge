@@ -5,12 +5,15 @@
 
 pub mod app;
 pub mod attachments;
+pub mod commands;
 pub mod config;
 pub mod diagrams;
 pub mod editor;
+pub mod fuzzy;
 pub mod icons;
 pub mod logging;
 pub mod media;
+pub mod palette;
 pub mod picker;
 pub mod reading;
 pub mod theme;

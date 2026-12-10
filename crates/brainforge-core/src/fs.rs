@@ -46,6 +46,11 @@ impl FileStamp {
         Self::new(modified_nanos, metadata.len())
     }
 
+    /// Modification time in nanoseconds since 1970-01-01 UTC (0 if unknown).
+    pub fn modified_nanos(&self) -> u64 {
+        self.modified_nanos
+    }
+
     /// File size in bytes.
     pub fn size(&self) -> u64 {
         self.size
@@ -86,6 +91,14 @@ pub trait VaultFs: Send + Sync {
         under: Option<&VaultPath>,
         excluded: &[VaultPath],
     ) -> io::Result<Vec<FileEntry>>;
+
+    /// List every folder in the vault, skipping hidden folders and the `excluded`
+    /// ones (and everything inside them).
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if the listing cannot start.
+    fn list_folders(&self, excluded: &[VaultPath]) -> io::Result<Vec<VaultPath>>;
 
     /// What `path` is, or `None` if it does not exist.
     ///
@@ -219,6 +232,45 @@ impl VaultFs for OsFs {
                 })
             });
         // Drop the original sender so the receiver iterator ends after the walk.
+        drop(sender);
+        Ok(receiver.into_iter().collect())
+    }
+
+    fn list_folders(&self, excluded: &[VaultPath]) -> io::Result<Vec<VaultPath>> {
+        let (sender, receiver) = mpsc::channel();
+        let root = self.root.as_path();
+        WalkBuilder::new(root)
+            .standard_filters(false)
+            .hidden(true)
+            .build_parallel()
+            .run(|| {
+                let sender = sender.clone();
+                Box::new(move |entry| {
+                    let Some(entry) = entry.ok() else {
+                        return WalkState::Continue;
+                    };
+                    if !entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                        return WalkState::Continue;
+                    }
+                    let path = entry
+                        .path()
+                        .strip_prefix(root)
+                        .ok()
+                        .and_then(|relative| VaultPath::from_relative(relative).ok());
+                    match path {
+                        Some(path) if excluded.iter().any(|folder| path.starts_with(folder)) => {
+                            WalkState::Skip
+                        }
+                        Some(path) => {
+                            // The receiver outlives the walk, so a send cannot fail.
+                            let _ = sender.send(path);
+                            WalkState::Continue
+                        }
+                        // The root itself has no vault path.
+                        None => WalkState::Continue,
+                    }
+                })
+            });
         drop(sender);
         Ok(receiver.into_iter().collect())
     }
@@ -370,6 +422,18 @@ pub(crate) mod memory {
                 .collect())
         }
 
+        fn list_folders(&self, excluded: &[VaultPath]) -> io::Result<Vec<VaultPath>> {
+            let state = self.state.read().unwrap();
+            Ok(state
+                .folders
+                .iter()
+                .filter(|path| {
+                    !is_hidden(path) && !excluded.iter().any(|folder| path.starts_with(folder))
+                })
+                .cloned()
+                .collect())
+        }
+
         fn stat(&self, path: &VaultPath) -> io::Result<Option<PathKind>> {
             let state = self.state.read().unwrap();
             if let Some((_, stamp)) = state.files.get(path) {
@@ -465,6 +529,25 @@ mod tests {
 
     fn path(text: &str) -> VaultPath {
         VaultPath::new(text).unwrap()
+    }
+
+    #[test]
+    fn os_fs_lists_folders_skipping_hidden_and_excluded() {
+        let root = tempfile::tempdir().unwrap();
+        for folder in ["A/B", "Empty", ".obsidian/plugins", "Old/Inner"] {
+            fs::create_dir_all(root.path().join(folder)).unwrap();
+        }
+        let vault = OsFs::new(root.path());
+
+        let mut folders: Vec<String> = vault
+            .list_folders(&[VaultPath::new("Old").unwrap()])
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        folders.sort();
+
+        assert_eq!(folders, ["A", "A/B", "Empty"]);
     }
 
     #[test]

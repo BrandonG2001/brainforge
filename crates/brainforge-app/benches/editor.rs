@@ -8,6 +8,7 @@ use std::hint::black_box;
 use brainforge_app::editor::buffer::{EditBuffer, EditKind, Selection};
 use brainforge_app::editor::commands::newline;
 use brainforge_app::editor::preview::{BlockContext, EditorStyle, preview_line};
+use brainforge_app::fuzzy::rank;
 use criterion::{Criterion, criterion_group, criterion_main};
 
 /// Lines in the benchmark note (about 600 KB).
@@ -55,5 +56,22 @@ fn bench_editor(criterion: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_editor);
+/// Quick switcher ranking over a 20 000-file vault (runs on every keystroke).
+fn bench_fuzzy(criterion: &mut Criterion) {
+    let names: Vec<String> = (0..20_000)
+        .map(|index| format!("Projects/Area {}/Meeting notes {index}", index % 50))
+        .collect();
+    criterion.bench_function("rank 20k names", |bencher| {
+        bencher.iter(|| {
+            rank(
+                names.iter(),
+                |name| name.as_str(),
+                black_box("mtg nts 19"),
+                50,
+            )
+        });
+    });
+}
+
+criterion_group!(benches, bench_editor, bench_fuzzy);
 criterion_main!(benches);

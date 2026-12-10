@@ -8,6 +8,27 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Added
 
+- Navigation and workspace (Phase 4):
+  - Horizontal and vertical splits with draggable dividers; a note open in several panes
+    shares one document, with its own cursor and scroll position per tab.
+  - Pinned tabs, linked panes (links open in the partner pane), per-tab back/forward
+    history, and pop-out windows whose tabs return to the main window when closed.
+  - Quick switcher (Ctrl+O): fuzzy search over paths and aliases, recent files when
+    empty, create on miss.
+  - Command palette (Ctrl+P) with every action registered as a command; recent commands
+    first.
+  - Customizable hotkeys in Settings with conflict warnings; saved in the app settings.
+  - File explorer tree with empty folders, four sort orders, drag-and-drop moves and
+    context menus (open in new tab or to the right, rename, delete, bookmark, new note or
+    folder).
+  - Sidebar views: backlinks with linked and unlinked mentions and their lines (searched
+    in parallel in the background), outgoing links (resolved and unresolved), outline
+    tree that jumps to headings, nested tags with counts, and every property in the vault.
+  - Bookmarks for files, headings, folders and searches, stored in Obsidian's
+    `.obsidian/bookmarks.json` (unknown fields are kept).
+  - Workspace layout (panes, tabs, view modes, scroll positions, sidebars, explorer sort,
+    recent files) saved to `.brainforge/workspace.json` and restored on open.
+- `brainforge-core`: `Vault::folders` lists every folder, including empty ones.
 - Desktop app (Phase 3):
   - Vault picker: open a folder, create a vault, recent vaults; the last vault reopens at
     startup. Settings and the recent list are saved in the platform config folder.
@@ -62,6 +83,9 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Changed
 
+- Editor shortcuts are now commands run through the hotkey system, so they can be
+  rebound. Ctrl+0 resets zoom; "Remove heading" has no default shortcut.
+- Saving bookmarks or the layout creates `.obsidian/` or `.brainforge/` when missing.
 - CI installs ALSA development headers on Linux for audio playback.
 - Application icon, embedded in the Windows executable and set as the window icon.
 - Logging to a daily rolling file in the platform data directory, configurable with `RUST_LOG`.

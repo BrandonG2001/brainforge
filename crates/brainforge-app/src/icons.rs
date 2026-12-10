@@ -15,6 +15,10 @@ pub enum Icon {
     SwitchVault,
     /// Settings menu.
     Settings,
+    /// Command palette (a prompt chevron).
+    CommandPalette,
+    /// Quick switcher (a magnifying glass).
+    QuickSwitcher,
 }
 
 /// Draw a square icon button with a tooltip.
@@ -95,6 +99,16 @@ pub fn paint(icon: Icon, painter: &Painter, rect: Rect, color: Color32) {
             line(at(0.15, 0.05), at(0.45, 0.05));
             line(at(0.45, 0.05), at(0.55, 0.25));
         }
+        Icon::CommandPalette => {
+            outline(at(0.0, 0.1), at(1.0, 0.9));
+            line(at(0.2, 0.3), at(0.4, 0.5));
+            line(at(0.4, 0.5), at(0.2, 0.7));
+            line(at(0.5, 0.7), at(0.8, 0.7));
+        }
+        Icon::QuickSwitcher => {
+            painter.circle_stroke(at(0.42, 0.42), rect.width() * 0.3, stroke);
+            line(at(0.64, 0.64), at(0.95, 0.95));
+        }
         Icon::Settings => {
             painter.circle_stroke(rect.center(), rect.width() * 0.22, stroke);
             for step in 0..8_u8 {
@@ -126,6 +140,8 @@ mod tests {
                 Icon::RightSidebar,
                 Icon::NewNote,
                 Icon::SwitchVault,
+                Icon::CommandPalette,
+                Icon::QuickSwitcher,
             ] {
                 icon_button(ui, icon, &format!("{icon:?}"), false);
             }

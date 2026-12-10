@@ -5,6 +5,7 @@
 //! Markdown parser, which works on `&str`.
 
 use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,20 @@ use ropey::Rope;
 
 /// Typing or deleting within this time of the previous edit joins its undo step.
 const UNDO_GROUP_WINDOW: Duration = Duration::from_millis(1_000);
+/// Line splices kept for views that have not drawn since; older views relayout fully.
+const SPLICE_LOG_LIMIT: usize = 1_024;
+
+/// One view (editor pane) of a shared buffer. Each view keeps its own selections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ViewId(pub u64);
+
+/// Selections of a view that is not the active one, kept in step with edits.
+#[derive(Debug, Clone)]
+struct ParkedView {
+    view: ViewId,
+    selections: Vec<Selection>,
+    primary: usize,
+}
 
 /// A selection: `anchor` stays put while `head` (the visible cursor) moves.
 /// An empty selection (`anchor == head`) is a plain cursor.
@@ -143,7 +158,11 @@ pub struct EditBuffer {
     /// False after a cursor move, so typing after it starts a new undo step.
     group_open: bool,
     revision: u64,
-    splices: Vec<LineSplice>,
+    /// Line splices stamped with the revision they produced, oldest first.
+    splices: VecDeque<(u64, LineSplice)>,
+    /// The view whose selections are in `selections`.
+    active_view: ViewId,
+    parked: Vec<ParkedView>,
 }
 
 impl EditBuffer {
@@ -157,7 +176,9 @@ impl EditBuffer {
             redo: Vec::new(),
             group_open: false,
             revision: 0,
-            splices: Vec::new(),
+            splices: VecDeque::new(),
+            active_view: ViewId::default(),
+            parked: Vec::new(),
         }
     }
 
@@ -456,9 +477,65 @@ impl EditBuffer {
         self.apply(edits, After::Select(selections), EditKind::Other);
     }
 
-    /// Take the line splices made since the last call.
-    pub fn take_splices(&mut self) -> Vec<LineSplice> {
-        std::mem::take(&mut self.splices)
+    /// Line splices made after `revision`, oldest first, so a view can update its
+    /// per-line caches.
+    ///
+    /// # Arguments
+    ///
+    /// * `revision` - The revision the view last drew
+    ///
+    /// # Returns
+    ///
+    /// The splices, or `None` if the log no longer reaches back that far (the view
+    /// should then rebuild its caches)
+    pub fn splices_since(&self, revision: u64) -> Option<impl Iterator<Item = LineSplice> + '_> {
+        let reaches = revision >= self.revision
+            || self
+                .splices
+                .front()
+                .is_some_and(|&(stamp, _)| stamp <= revision + 1);
+        reaches.then(|| {
+            self.splices
+                .iter()
+                .filter(move |&&(stamp, _)| stamp > revision)
+                .map(|&(_, splice)| splice)
+        })
+    }
+
+    /// Make `view` the one whose selections editing and cursor movement use. The
+    /// previous view's selections are kept and follow later edits.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - The view about to draw or handle input
+    pub fn activate_view(&mut self, view: ViewId) {
+        if view == self.active_view {
+            return;
+        }
+        let restored = self
+            .parked
+            .iter()
+            .position(|parked| parked.view == view)
+            .map(|index| self.parked.swap_remove(index));
+        self.parked.push(ParkedView {
+            view: self.active_view,
+            selections: std::mem::take(&mut self.selections),
+            primary: self.primary,
+        });
+        self.active_view = view;
+        match restored {
+            Some(parked) => self.set_selections(parked.selections, parked.primary),
+            None => self.set_selection(Selection::cursor(0)),
+        }
+    }
+
+    /// Drop the kept selections of a closed view.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - The closed view
+    pub fn forget_view(&mut self, view: ViewId) {
+        self.parked.retain(|parked| parked.view != view);
     }
 
     /// Char index of the start of the word at or before `position` (Ctrl+Left).
@@ -553,12 +630,32 @@ impl EditBuffer {
         let removed = self.rope.slice(start..end).to_string();
         self.rope.remove(start..end);
         self.rope.insert(start, &inserted);
-        self.splices.push(LineSplice {
+        self.revision += 1;
+        if self.splices.len() == SPLICE_LOG_LIMIT {
+            self.splices.pop_front();
+        }
+        let splice = LineSplice {
             start: first_line,
             removed: line_count(&removed),
             inserted: line_count(&inserted),
-        });
-        self.revision += 1;
+        };
+        self.splices.push_back((self.revision, splice));
+        if !self.parked.is_empty() {
+            let inserted_chars = inserted.chars().count();
+            // Positions after the change shift; positions inside it move to its end.
+            let map = |position: usize| match position {
+                _ if position <= start => position,
+                _ if position >= end => position - (end - start) + inserted_chars,
+                _ => start + inserted_chars,
+            };
+            for selection in self
+                .parked
+                .iter_mut()
+                .flat_map(|parked| &mut parked.selections)
+            {
+                *selection = Selection::new(map(selection.anchor), map(selection.head));
+            }
+        }
         Change {
             start,
             removed,
@@ -875,14 +972,44 @@ mod tests {
 
         assert_eq!(buffer.text(), "one\r\nx\ny\nzthree");
         assert_eq!(
-            buffer.take_splices(),
+            buffer.splices_since(0).unwrap().collect::<Vec<_>>(),
             [LineSplice {
                 start: 1,
                 removed: 2,
                 inserted: 3
             }]
         );
-        assert!(buffer.take_splices().is_empty());
+        assert_eq!(buffer.splices_since(buffer.revision()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn splice_log_is_bounded() {
+        let mut buffer = EditBuffer::new("");
+        for _ in 0..=SPLICE_LOG_LIMIT {
+            buffer.insert("a", EditKind::Other);
+        }
+
+        assert!(buffer.splices_since(0).is_none());
+        assert_eq!(buffer.splices_since(1).unwrap().count(), SPLICE_LOG_LIMIT);
+    }
+
+    #[test]
+    fn views_keep_their_own_selections_through_edits() {
+        let mut buffer = EditBuffer::new("hello world");
+        buffer.set_selection(Selection::cursor(6));
+        buffer.activate_view(ViewId(1));
+        assert_eq!(buffer.primary(), Selection::cursor(0));
+
+        buffer.insert("> ", EditKind::Typing);
+        buffer.activate_view(ViewId(0));
+
+        assert_eq!(buffer.text(), "> hello world");
+        assert_eq!(buffer.primary(), Selection::cursor(8));
+        buffer.activate_view(ViewId(1));
+        assert_eq!(buffer.primary(), Selection::cursor(2));
+        buffer.forget_view(ViewId(0));
+        buffer.activate_view(ViewId(0));
+        assert_eq!(buffer.primary(), Selection::cursor(0));
     }
 
     #[test]
