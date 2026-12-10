@@ -8,6 +8,21 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Added
 
+- `brainforge-markdown`: one-pass metadata extraction with `pulldown-cmark`: wikilinks,
+  embeds, Markdown links to vault files, inline and frontmatter tags, aliases, headings,
+  block IDs.
+- `brainforge-core` vault engine:
+  - `Vault`: parallel vault scan (hidden and excluded folders skipped), create, atomic
+    write, delete to system trash, and rename/move of files and folders that rewrites
+    every link to them.
+  - `VaultIndex`: Obsidian-style link resolution, backlinks and unresolved links, updated
+    incrementally.
+  - `MetadataCache`: persisted metadata so reopening only re-parses changed notes.
+  - `VaultWatcher`: debounced detection of changes made outside BrainForge.
+  - `VaultSettings`: reads `.obsidian/app.json`, stores overrides in
+    `.brainforge/settings.toml`; attachment folder and link format settings.
+- Benchmarks for opening a 10k-note vault with and without the metadata cache.
+
 - Cargo workspace with crates `brainforge-core`, `brainforge-markdown`, `brainforge-search`,
   `brainforge-plugin`, `brainforge-app` and `brainforge-testkit`.
 - Desktop window (`brainforge` binary) with dark theme by default and Ctrl+scroll zoom.
