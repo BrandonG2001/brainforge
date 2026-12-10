@@ -249,6 +249,18 @@ impl<F: VaultFs> Vault<F> {
             .map_err(|error| io_error(path, error))
     }
 
+    /// Every folder in the vault, including empty ones (hidden and excluded folders
+    /// are skipped).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::Io`] if the vault cannot be listed.
+    pub fn folders(&self) -> VaultResult<Vec<VaultPath>> {
+        self.fs
+            .list_folders(self.settings.excluded_folders())
+            .map_err(|error| VaultError::io("vault root", error))
+    }
+
     /// Move a file or folder to the system trash and drop it from the index.
     ///
     /// # Arguments
@@ -606,6 +618,26 @@ mod tests {
         assert_eq!(backlinks(&vault, "b.md"), vec!["a.md"]);
         assert_eq!(backlinks(&vault, "c.png"), vec!["a.md"]);
         assert!(backlinks(&vault, "a.md").is_empty());
+    }
+
+    #[test]
+    fn folders_lists_empty_and_nested_folders_but_not_hidden_or_excluded() {
+        let vault = vault(&[
+            (".brainforge/settings.toml", "excluded_folders = [\"Old\"]"),
+            ("A/B/x.md", ""),
+            ("Old/y.md", ""),
+        ]);
+        vault.create_folder(&path("Empty")).unwrap();
+
+        let mut folders: Vec<String> = vault
+            .folders()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        folders.sort();
+
+        assert_eq!(folders, ["A", "A/B", "Empty"]);
     }
 
     #[test]

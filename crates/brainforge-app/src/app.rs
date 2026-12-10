@@ -6,11 +6,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use eframe::{App, CreationContext, Frame};
-use egui::{Align, CentralPanel, Context, IconData, Layout, Panel, Ui, ViewportCommand, Window};
+use egui::{
+    Align, CentralPanel, Context, Event, IconData, Key, KeyboardShortcut, Layout, Panel, RichText,
+    ScrollArea, TextEdit, Ui, ViewportCommand, Window,
+};
 
 use crate::attachments::{ImageClipboard, SystemClipboard};
+use crate::commands::{Command, Hotkeys, format_shortcut};
 use crate::config::{AppConfig, default_cache_dir, default_config_path};
 use crate::icons::{Icon, icon_button};
+use crate::palette::CommandPalette;
 use crate::picker::{self, FolderDialog, NativeFolderDialog, PickerAction, PickerState};
 use crate::theme::ThemeChoice;
 use crate::workspace::{Workspace, WorkspaceIo};
@@ -20,6 +25,9 @@ pub const APP_NAME: &str = "BrainForge";
 
 /// Smallest and largest UI zoom factor reachable with Ctrl+scroll.
 const ZOOM_RANGE: std::ops::RangeInclusive<f32> = 0.5..=3.0;
+
+/// Zoom change per Ctrl+= or Ctrl+- press.
+const ZOOM_STEP: f32 = 1.1;
 
 /// Width of the icon ribbon on the far left.
 const RIBBON_WIDTH: f32 = 40.0;
@@ -95,6 +103,12 @@ pub struct BrainForgeApp {
     picker: PickerState,
     workspace: Option<Workspace>,
     settings_open: bool,
+    hotkeys: Hotkeys,
+    palette: CommandPalette,
+    /// Command whose new hotkey is being recorded in the settings window.
+    recording: Option<Command>,
+    /// Filter for the hotkey list in the settings window.
+    hotkey_filter: String,
 }
 
 impl BrainForgeApp {
@@ -133,6 +147,9 @@ impl BrainForgeApp {
             });
         config.theme().apply(ctx);
         ctx.set_zoom_factor(config.zoom());
+        // Zoom keys are ordinary commands here, so users can rebind them.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        let hotkeys = Hotkeys::from_overrides(config.hotkeys());
         let startup = config.startup_vault().map(Path::to_path_buf);
         let mut app = Self {
             config,
@@ -141,6 +158,10 @@ impl BrainForgeApp {
             picker: PickerState::default(),
             workspace: None,
             settings_open: false,
+            hotkeys,
+            palette: CommandPalette::default(),
+            recording: None,
+            hotkey_filter: String::new(),
         };
         if let Some(vault) = startup {
             app.open_vault(ctx, &vault);
@@ -191,6 +212,7 @@ impl BrainForgeApp {
     }
 
     fn ribbon(&mut self, ui: &mut Ui) {
+        let mut command = None;
         Panel::left("brainforge-ribbon")
             .resizable(false)
             .exact_size(RIBBON_WIDTH)
@@ -202,11 +224,21 @@ impl BrainForgeApp {
                         if icon_button(ui, Icon::LeftSidebar, "Toggle file explorer", left)
                             .clicked()
                         {
-                            workspace.toggle_left();
+                            command = Some(Command::ToggleLeftSidebar);
+                        }
+                        if icon_button(ui, Icon::QuickSwitcher, "Open quick switcher", false)
+                            .clicked()
+                        {
+                            command = Some(Command::QuickSwitcher);
                         }
                         if icon_button(ui, Icon::NewNote, "New note", false).clicked() {
-                            workspace.new_note(ui.ctx());
+                            command = Some(Command::NewNote);
                         }
+                    }
+                    if icon_button(ui, Icon::CommandPalette, "Open command palette", false)
+                        .clicked()
+                    {
+                        command = Some(Command::CommandPalette);
                     }
                 });
                 ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
@@ -218,20 +250,87 @@ impl BrainForgeApp {
                     if self.workspace.is_some()
                         && icon_button(ui, Icon::SwitchVault, "Switch vault", false).clicked()
                     {
-                        self.close_vault();
-                        ui.ctx()
-                            .send_viewport_cmd(ViewportCommand::Title(APP_NAME.to_owned()));
+                        command = Some(Command::SwitchVault);
                     }
-                    if let Some(workspace) = &mut self.workspace {
+                    if let Some(workspace) = &self.workspace {
                         let right = workspace.right_open();
                         if icon_button(ui, Icon::RightSidebar, "Toggle right sidebar", right)
                             .clicked()
                         {
-                            workspace.toggle_right();
+                            command = Some(Command::ToggleRightSidebar);
                         }
                     }
                 });
             });
+        if let Some(command) = command {
+            self.run_command(ui.ctx(), command);
+        }
+    }
+
+    /// Run a command: app commands here, the rest in the workspace.
+    fn run_command(&mut self, ctx: &Context, command: Command) {
+        let zoom_to = |zoom: f32| {
+            ctx.set_zoom_factor(zoom.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end()));
+        };
+        match command {
+            Command::CommandPalette => self.palette.open(),
+            Command::OpenSettings => self.settings_open = true,
+            Command::SwitchVault => {
+                self.close_vault();
+                ctx.send_viewport_cmd(ViewportCommand::Title(APP_NAME.to_owned()));
+            }
+            Command::ZoomIn => zoom_to(ctx.zoom_factor() * ZOOM_STEP),
+            Command::ZoomOut => zoom_to(ctx.zoom_factor() / ZOOM_STEP),
+            Command::ResetZoom => zoom_to(1.0),
+            _ => {
+                if let Some(workspace) = &mut self.workspace {
+                    workspace.execute(ctx, command, self.services.opener.as_ref());
+                }
+            }
+        }
+    }
+
+    /// Run the commands whose hotkeys were pressed (unless a popup has the keyboard).
+    fn dispatch_hotkeys(&mut self, ctx: &Context) {
+        if self.recording.is_some()
+            || self.palette.is_open()
+            || self.workspace.as_ref().is_some_and(Workspace::modal_open)
+        {
+            return;
+        }
+        let editor_scope = self
+            .workspace
+            .as_ref()
+            .is_some_and(|workspace| workspace.editor_scope(ctx));
+        for command in self.hotkeys.take_pressed(ctx, editor_scope) {
+            self.run_command(ctx, command);
+        }
+    }
+
+    /// While recording, bind the next key press to the command (Escape cancels).
+    fn record_hotkey(&mut self, ctx: &Context) {
+        let Some(command) = self.recording else {
+            return;
+        };
+        let pressed = ctx.input_mut(|input| {
+            let found = input
+                .events
+                .iter()
+                .position(|event| matches!(event, Event::Key { pressed: true, .. }));
+            // `swap_remove` would reorder events; `remove` keeps the rest in order.
+            found.map(|at| input.events.remove(at))
+        });
+        let Some(Event::Key { key, modifiers, .. }) = pressed else {
+            return;
+        };
+        self.recording = None;
+        if key == Key::Escape && modifiers.is_none() {
+            return;
+        }
+        self.hotkeys
+            .set(command, vec![KeyboardShortcut::new(modifiers, key)]);
+        self.config.set_hotkeys(self.hotkeys.overrides());
+        self.save_config();
     }
 
     fn settings_window(&mut self, ctx: &Context) {
@@ -260,11 +359,96 @@ impl BrainForgeApp {
                     self.config.set_reopen_last_vault(reopen);
                     changed = true;
                 }
+                ui.separator();
+                changed |= self.hotkey_settings(ui);
             });
         self.settings_open = open;
         if changed {
             self.save_config();
         }
+    }
+}
+
+impl BrainForgeApp {
+    /// The hotkey list: filter, record a new shortcut, reset, and conflict warnings.
+    ///
+    /// # Returns
+    ///
+    /// True if a hotkey changed (the settings need saving)
+    fn hotkey_settings(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        let heading = ui.strong("Hotkeys");
+        ui.add(
+            TextEdit::singleline(&mut self.hotkey_filter)
+                .hint_text("Filter commands...")
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(heading.id);
+        let conflicts = self.hotkeys.conflicts();
+        let filter = self.hotkey_filter.to_lowercase();
+        ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for &command in Command::ALL {
+                if !command.name().to_lowercase().contains(&filter) {
+                    continue;
+                }
+                let keys = self.hotkeys.keys(command).to_vec();
+                let clashing: Vec<&str> = conflicts
+                    .iter()
+                    .filter(|(shortcut, commands)| {
+                        keys.contains(shortcut) && commands.contains(&command)
+                    })
+                    .flat_map(|(_, commands)| commands.iter())
+                    .filter(|other| **other != command)
+                    .map(|other| other.name())
+                    .collect();
+                ui.horizontal(|ui| {
+                    ui.label(command.name());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if keys.as_slice() != command.default_keys()
+                            && ui
+                                .small_button("Reset")
+                                .on_hover_text("Restore the default")
+                                .clicked()
+                        {
+                            self.hotkeys.set(command, command.default_keys().to_vec());
+                            changed = true;
+                        }
+                        if !keys.is_empty() && ui.small_button("Clear").clicked() {
+                            self.hotkeys.set(command, Vec::new());
+                            changed = true;
+                        }
+                        let recording = self.recording == Some(command);
+                        let label = if recording {
+                            "Press a key...".to_owned()
+                        } else if keys.is_empty() {
+                            "Blank".to_owned()
+                        } else {
+                            keys.iter()
+                                .map(format_shortcut)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        };
+                        let button = ui
+                            .selectable_label(recording, label)
+                            .on_hover_text(format!("Set the hotkey for {}", command.name()));
+                        if button.clicked() {
+                            self.recording = (!recording).then_some(command);
+                        }
+                    });
+                });
+                if !clashing.is_empty() {
+                    ui.label(
+                        RichText::new(format!("Also used by: {}", clashing.join(", ")))
+                            .color(ui.visuals().warn_fg_color)
+                            .small(),
+                    );
+                }
+            }
+        });
+        if changed {
+            self.config.set_hotkeys(self.hotkeys.overrides());
+        }
+        changed
     }
 }
 
@@ -278,8 +462,13 @@ impl App for BrainForgeApp {
             self.save_config();
         }
 
+        self.record_hotkey(&ctx);
+        self.dispatch_hotkeys(&ctx);
         self.ribbon(ui);
         self.settings_window(&ctx);
+        if let Some(command) = self.palette.show(&ctx, &self.hotkeys) {
+            self.run_command(&ctx, command);
+        }
         if let Some(workspace) = &mut self.workspace {
             let mut io = WorkspaceIo {
                 clipboard: self.services.clipboard.as_mut(),
@@ -318,7 +507,7 @@ fn cache_file_name(root: &Path) -> String {
 }
 
 /// Scale the whole UI by this frame's Ctrl+scroll (or pinch) zoom, within [`ZOOM_RANGE`].
-/// Ctrl+= and Ctrl+- are handled by egui itself.
+/// Ctrl+= and Ctrl+- are the zoom commands (see [`BrainForgeApp::run_command`]).
 fn apply_ctrl_scroll_zoom(ctx: &Context) {
     // `ctx.input` takes a closure because egui guards its input state with a lock.
     let zoom_delta = ctx.input(|input| input.zoom_delta());
@@ -484,6 +673,52 @@ mod tests {
         harness.get_by_label("Toggle file explorer").click();
         harness.run();
         assert!(!harness.state().workspace().unwrap().left_open());
+    }
+
+    #[test]
+    fn ctrl_p_opens_the_command_palette_and_ctrl_equals_zooms() {
+        let mut harness = harness();
+        harness.run();
+
+        harness.key_press_modifiers(Modifiers::COMMAND, egui::Key::P);
+        harness.run();
+        harness.get_by_label("Command palette");
+        harness.key_press(egui::Key::Escape);
+        harness.run();
+        harness.key_press_modifiers(Modifiers::COMMAND, egui::Key::Equals);
+        harness.run();
+
+        assert!(!harness.state().palette.is_open());
+        assert!(harness.ctx.zoom_factor() > 1.0);
+    }
+
+    #[test]
+    fn hotkeys_are_rebound_in_settings_and_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("settings.toml");
+        let mut harness = harness_with(&config);
+        harness.run();
+        harness.get_by_label("Settings").click();
+        harness.run();
+
+        let filter = harness.get_by_role_and_label(egui::Role::TextInput, "Hotkeys");
+        filter.focus();
+        filter.type_text("toggle bold");
+        harness.run();
+        harness.get_by_label("Ctrl+B").click();
+        harness.run();
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, egui::Key::B);
+        harness.run();
+
+        let saved = AppConfig::load(&config).unwrap();
+        assert_eq!(
+            saved.hotkeys().get("editor:toggle-bold").map(Vec::len),
+            Some(1)
+        );
+        assert_ne!(
+            harness.state().hotkeys.keys(Command::Bold),
+            Command::Bold.default_keys()
+        );
     }
 
     #[test]

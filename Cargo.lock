@@ -712,6 +712,7 @@ dependencies = [
  "rodio",
  "ropey",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
  "tracing",

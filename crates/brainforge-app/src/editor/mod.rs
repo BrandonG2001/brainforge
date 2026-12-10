@@ -8,5 +8,6 @@ pub mod view;
 
 pub use preview::HitTarget;
 pub use view::{
-    CompletionKind, CompletionSource, EditorEnv, EditorMode, EditorState, EmbedResolver, show,
+    CompletionKind, CompletionSource, EditorCommand, EditorEnv, EditorMode, EditorState,
+    EmbedResolver, show,
 };

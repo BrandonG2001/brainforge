@@ -15,8 +15,18 @@ vaults and edits notes in source, live preview or reading view.
 
 - **Vaults:** the start screen opens a folder as a vault, creates a new one, or reopens a
   recent one. The last vault reopens at startup (Settings, in the ribbon, turns this off).
-- **Layout:** ribbon on the far left, file explorer, tabs in the center, backlinks and
-  outline on the right, status bar with word count and view mode at the bottom.
+- **Layout:** ribbon on the far left; a left sidebar with files, bookmarks, tags and
+  properties; tabs in the center; backlinks (linked and unlinked mentions), outgoing
+  links and outline on the right; status bar with word count and view mode at the bottom.
+- **Panes:** split right or down (drag the divider to resize), pin tabs, link two panes so
+  links clicked in one open in the other, and move a tab to its own window. Each tab has
+  back/forward history. Panes, tabs, sidebars and scroll positions are restored when the
+  vault reopens (saved in `.brainforge/workspace.json`).
+- **File explorer:** sort by name or modified time, drag files and folders onto a folder
+  to move them (links are updated), right-click for rename, delete, bookmark and more.
+- **Bookmarks** are shared with Obsidian (`.obsidian/bookmarks.json`).
+- **Command palette (Ctrl+P)** lists every action. **Hotkeys** can be changed in Settings,
+  which warns when two commands share a shortcut.
 - **Themes:** dark (default), light, dark blue and gray, in Settings. Ctrl+scroll zooms.
 - **Notes save automatically** two seconds after you stop typing. If a note changes on
   disk while you have unsaved edits, BrainForge asks which version to keep instead of
@@ -26,18 +36,27 @@ vaults and edits notes in source, live preview or reading view.
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+P | Command palette (every action) |
+| Ctrl+O | Quick switcher: open a file by name or alias; Ctrl+Enter opens a new tab, Shift+Enter creates the note |
 | Ctrl+N / Ctrl+W / Ctrl+S | New note / close tab / save now |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
+| Ctrl+Alt+Left, Ctrl+Alt+Right | Navigate back, forward |
+| F2 | Rename current file |
+| Ctrl+Comma | Settings |
+| Ctrl+=, Ctrl+-, Ctrl+0 | Zoom in, out, reset |
 | Ctrl+E | Switch between editing and reading view |
 | Ctrl+B, Ctrl+I | Bold, italic |
 | Ctrl+Shift+K, Ctrl+Shift+H, Ctrl+Shift+X | Inline code, highlight, strikethrough |
 | Ctrl+L | Toggle checklist item |
-| Ctrl+0 ... Ctrl+6 | Remove heading / heading level 1-6 |
+| Ctrl+1 ... Ctrl+6 | Heading level 1-6 ("Remove heading" is in the command palette) |
 | Tab, Shift+Tab | Indent, outdent list items |
-| Ctrl+F, Ctrl+H, F3 | Find, replace, next match |
+| Ctrl+F, Ctrl+H, F3, Shift+F3 | Find, replace, next match, previous match |
 | Ctrl+D, Alt+click, Ctrl+Alt+Up/Down | Add cursors |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | `[[`, `#` | Autocomplete note names, tags |
 | Ctrl+click, Ctrl+hover | Follow a link, preview a link |
+
+Every shortcut can be changed in Settings.
 
 ## Performance
 
@@ -66,6 +85,7 @@ Editor and rendering (`cargo bench -p brainforge-app --bench editor` and
 | Render one rich line for live preview | ~4.5 µs |
 | Render a Mermaid flowchart to SVG | ~0.5 ms |
 | Sanitize an HTML block | ~7 µs |
+| Rank 20,000 file names for the quick switcher (parallel) | ~1.2 ms |
 
 Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 

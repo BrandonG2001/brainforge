@@ -15,7 +15,7 @@ use egui::{
     ScrollArea, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use super::buffer::{After, Edit, EditBuffer, EditKind, Selection};
+use super::buffer::{After, Edit, EditBuffer, EditKind, Selection, ViewId};
 use super::commands;
 use super::preview::{
     BlockContext, EditorStyle, Hit, HitTarget, LineKind, Preview, Segment, preview_line,
@@ -154,10 +154,63 @@ enum Shape {
     Hidden,
 }
 
-/// Per-note editor state that persists between frames.
+/// An editing action run by the editor on its next frame, where line layout is
+/// available (adding a cursor above needs to know where wrapped rows are).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorCommand {
+    /// Toggle `**bold**`.
+    Bold,
+    /// Toggle `*italic*`.
+    Italic,
+    /// Toggle `` `code` ``.
+    Code,
+    /// Toggle `==highlight==`.
+    Highlight,
+    /// Toggle `~~strikethrough~~`.
+    Strikethrough,
+    /// Cycle a line between text, `- [ ]` and `- [x]`.
+    ToggleTask,
+    /// Set the heading level of the selected lines (0 removes the heading).
+    Heading(u8),
+    /// Indent the selected lines.
+    Indent,
+    /// Outdent the selected lines.
+    Outdent,
+    /// Undo the last change.
+    Undo,
+    /// Redo the last undone change.
+    Redo,
+    /// Select the whole note.
+    SelectAll,
+    /// Select the word at the cursor, or add the next match of the selection.
+    SelectNextOccurrence,
+    /// Add a cursor on the row above the primary cursor.
+    AddCursorAbove,
+    /// Add a cursor on the row below the primary cursor.
+    AddCursorBelow,
+    /// Open the find bar.
+    Find,
+    /// Open the find bar with the replace row.
+    Replace,
+    /// Go to the next find match.
+    FindNext,
+    /// Go to the previous find match.
+    FindPrevious,
+}
+
+/// One editor view of a note. The text lives in a shared [`EditBuffer`] passed to
+/// [`show`], so several views (split panes) can edit one note.
 #[derive(Debug, Clone)]
 pub struct EditorState {
+    view: ViewId,
+    /// Holds the shared buffer only while [`show`] runs, so the drawing code can reach
+    /// it as `state.buffer`; an empty placeholder otherwise. Swapping is O(1).
     buffer: EditBuffer,
+    /// Buffer revision the line caches match; `None` until first drawn.
+    seen_revision: Option<u64>,
+    pending: Vec<EditorCommand>,
+    scroll_offset: f32,
+    restore_scroll: Option<f32>,
     heights: Vec<f32>,
     layout_key: Option<(u32, EditorMode, u32)>,
     context: Option<(u64, Arc<BlockContext>)>,
@@ -172,12 +225,20 @@ pub struct EditorState {
 }
 
 impl EditorState {
-    /// Editor state for `text`.
-    pub fn new(text: &str) -> Self {
-        let buffer = EditBuffer::new(text);
+    /// A new view with its own cursor and scroll position.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - Id unique among the views of one buffer
+    pub fn new(view: ViewId) -> Self {
         Self {
-            heights: vec![f32::NAN; buffer.len_lines()],
-            buffer,
+            view,
+            buffer: EditBuffer::new(""),
+            seen_revision: None,
+            pending: Vec::new(),
+            scroll_offset: 0.0,
+            restore_scroll: None,
+            heights: Vec::new(),
             layout_key: None,
             context: None,
             drawn: Vec::new(),
@@ -191,14 +252,25 @@ impl EditorState {
         }
     }
 
-    /// The text buffer.
-    pub fn buffer(&self) -> &EditBuffer {
-        &self.buffer
+    /// This view's id in the shared buffer.
+    pub fn view(&self) -> ViewId {
+        self.view
     }
 
-    /// The text buffer, for edits made from outside (commands, reload).
-    pub fn buffer_mut(&mut self) -> &mut EditBuffer {
-        &mut self.buffer
+    /// Run `command` on the next frame and focus the editor.
+    pub fn queue(&mut self, command: EditorCommand) {
+        self.pending.push(command);
+        self.focus_requested = true;
+    }
+
+    /// Vertical scroll position in points, as of the last frame.
+    pub fn scroll_offset(&self) -> f32 {
+        self.scroll_offset
+    }
+
+    /// Scroll to `offset` on the next frame (restoring a saved workspace).
+    pub fn set_scroll_offset(&mut self, offset: f32) {
+        self.restore_scroll = Some(offset);
     }
 
     /// Focus the editor on the next frame.
@@ -206,15 +278,21 @@ impl EditorState {
         self.focus_requested = true;
     }
 
-    /// Put the cursor at char `position` and scroll to it.
-    pub fn go_to(&mut self, position: usize) {
-        self.buffer.set_selection(Selection::cursor(position));
+    /// Put this view's cursor at char `position` and scroll to it.
+    ///
+    /// # Arguments
+    ///
+    /// * `buffer` - The shared buffer this view shows
+    /// * `position` - Char index
+    pub fn go_to(&mut self, buffer: &mut EditBuffer, position: usize) {
+        buffer.activate_view(self.view);
+        buffer.set_selection(Selection::cursor(position));
         self.scroll_to_cursor = true;
         self.focus_requested = true;
     }
 
     /// Open the find bar (with the replace row if `replace`).
-    pub fn open_find(&mut self, replace: bool) {
+    fn open_find(&mut self, replace: bool) {
         self.find.open = true;
         self.find.replace_open |= replace;
         self.find.focus_query = true;
@@ -230,25 +308,43 @@ impl EditorState {
 /// # Arguments
 ///
 /// * `ui` - Where to draw (fills the available space)
-/// * `state` - The note's editor state
+/// * `state` - This view's state
+/// * `buffer` - The note's text, possibly shared with other views
 /// * `env` - Mode, services and caches for this frame
 ///
 /// # Returns
 ///
 /// What happened (text changed, link clicked or hovered)
-pub fn show(ui: &mut Ui, state: &mut EditorState, env: &mut EditorEnv<'_>) -> EditorOutput {
+pub fn show(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    buffer: &mut EditBuffer,
+    env: &mut EditorEnv<'_>,
+) -> EditorOutput {
+    buffer.activate_view(state.view);
+    std::mem::swap(&mut state.buffer, buffer);
+    let output = show_view(ui, state, env);
+    std::mem::swap(&mut state.buffer, buffer);
+    output
+}
+
+fn show_view(ui: &mut Ui, state: &mut EditorState, env: &mut EditorEnv<'_>) -> EditorOutput {
     let style = EditorStyle::from_visuals(ui.visuals(), FONT_SIZE);
     let mut output = EditorOutput::default();
     let revision = state.buffer.revision();
     if state.find.open {
         find_bar(ui, state);
     }
-    ScrollArea::vertical()
+    let mut scroll = ScrollArea::vertical()
         .id_salt(env.id.with("scroll"))
-        .auto_shrink(false)
-        .show_viewport(ui, |ui, viewport| {
-            body(ui, state, env, &style, viewport, &mut output);
-        });
+        .auto_shrink(false);
+    if let Some(offset) = state.restore_scroll.take() {
+        scroll = scroll.vertical_scroll_offset(offset);
+    }
+    let shown = scroll.show_viewport(ui, |ui, viewport| {
+        body(ui, state, env, &style, viewport, &mut output);
+    });
+    state.scroll_offset = shown.state.clamped_offset().y;
     output.changed = state.buffer.revision() != revision;
     output
 }
@@ -280,26 +376,41 @@ fn body(
     }
 
     handle_pointer(ui, state, &response, rect, output);
+    let layout = RawLayout {
+        ui,
+        style,
+        wrap_width,
+    };
+    for command in std::mem::take(&mut state.pending) {
+        run_command(state, &layout, command);
+    }
     if response.has_focus() {
-        let layout = RawLayout {
-            ui,
-            style,
-            wrap_width,
-        };
         handle_keys(ui, state, env, &layout);
         update_completion(state, env);
     } else if !ui.memory(|memory| memory.has_focus(env.id)) {
         state.completion = None;
     }
 
-    // Keep caches in step with edits.
-    for splice in state.buffer.take_splices() {
-        let end = (splice.start + splice.removed).min(state.heights.len());
-        state.heights.splice(
-            splice.start.min(end)..end,
-            std::iter::repeat_n(f32::NAN, splice.inserted),
-        );
+    // Keep caches in step with edits (this view's and other views').
+    // Borrow the two fields separately so the splice iterator (borrowing `buffer`)
+    // can be read while `heights` is changed.
+    let (buffer, heights) = (&state.buffer, &mut state.heights);
+    match state
+        .seen_revision
+        .and_then(|seen| buffer.splices_since(seen))
+    {
+        Some(splices) => {
+            for splice in splices {
+                let end = (splice.start + splice.removed).min(heights.len());
+                heights.splice(
+                    splice.start.min(end)..end,
+                    std::iter::repeat_n(f32::NAN, splice.inserted),
+                );
+            }
+        }
+        None => heights.clear(),
     }
+    state.seen_revision = Some(state.buffer.revision());
     state.heights.resize(state.buffer.len_lines(), f32::NAN);
     let revision = state.buffer.revision();
     if state.context.as_ref().map(|(seen, _)| *seen) != Some(revision) {
@@ -881,11 +992,6 @@ fn handle_key(
                 }
             });
         }
-        Key::ArrowUp | Key::ArrowDown if command && modifiers.alt => {
-            let primary = buffer.primary().head;
-            let (target, _) = vertical(layout, buffer, primary, None, key == Key::ArrowDown);
-            buffer.add_selection(Selection::cursor(target));
-        }
         Key::ArrowUp | Key::ArrowDown if command => {
             let target = if key == Key::ArrowUp {
                 0
@@ -982,40 +1088,50 @@ fn handle_key(
                 buffer.set_selection(primary);
             }
         }
-        Key::A if command => {
-            let len = buffer.len_chars();
-            buffer.set_selection(Selection::new(0, len));
-        }
-        Key::Z if command && shift => {
-            buffer.redo();
-        }
-        Key::Z if command => {
-            buffer.undo();
-        }
-        Key::Y if command => {
-            buffer.redo();
-        }
-        Key::B if command => commands::toggle_inline(buffer, "**"),
-        Key::I if command => commands::toggle_inline(buffer, "*"),
-        Key::K if command && shift => commands::toggle_inline(buffer, "`"),
-        Key::H if command && shift => commands::toggle_inline(buffer, "=="),
-        Key::X if command && shift => commands::toggle_inline(buffer, "~~"),
-        Key::L if command => commands::toggle_task(buffer),
-        Key::Num0 | Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6
-            if command =>
-        {
-            let level = key.name().parse::<u8>().unwrap_or(0);
-            commands::set_heading(buffer, level);
-        }
-        Key::D if command => select_next_occurrence(buffer),
-        Key::F if command => state.open_find(false),
-        Key::H if command => state.open_find(true),
-        Key::F3 => step_find(state, !shift),
         _ => return,
     }
     if !keep_preferred_x {
         state.preferred_x = None;
     }
+    state.scroll_to_cursor = true;
+}
+
+/// Run a queued [`EditorCommand`].
+fn run_command(state: &mut EditorState, layout: &RawLayout<'_>, command: EditorCommand) {
+    let buffer = &mut state.buffer;
+    match command {
+        EditorCommand::Bold => commands::toggle_inline(buffer, "**"),
+        EditorCommand::Italic => commands::toggle_inline(buffer, "*"),
+        EditorCommand::Code => commands::toggle_inline(buffer, "`"),
+        EditorCommand::Highlight => commands::toggle_inline(buffer, "=="),
+        EditorCommand::Strikethrough => commands::toggle_inline(buffer, "~~"),
+        EditorCommand::ToggleTask => commands::toggle_task(buffer),
+        EditorCommand::Heading(level) => commands::set_heading(buffer, level),
+        EditorCommand::Indent => commands::indent(buffer, false),
+        EditorCommand::Outdent => commands::indent(buffer, true),
+        EditorCommand::Undo => {
+            buffer.undo();
+        }
+        EditorCommand::Redo => {
+            buffer.redo();
+        }
+        EditorCommand::SelectAll => {
+            let len = buffer.len_chars();
+            buffer.set_selection(Selection::new(0, len));
+        }
+        EditorCommand::SelectNextOccurrence => select_next_occurrence(buffer),
+        EditorCommand::AddCursorAbove | EditorCommand::AddCursorBelow => {
+            let down = command == EditorCommand::AddCursorBelow;
+            let primary = buffer.primary().head;
+            let (target, _) = vertical(layout, buffer, primary, None, down);
+            buffer.add_selection(Selection::cursor(target));
+        }
+        EditorCommand::Find => state.open_find(false),
+        EditorCommand::Replace => state.open_find(true),
+        EditorCommand::FindNext => step_find(state, true),
+        EditorCommand::FindPrevious => step_find(state, false),
+    }
+    state.preferred_x = None;
     state.scroll_to_cursor = true;
 }
 
