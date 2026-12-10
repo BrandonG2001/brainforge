@@ -8,6 +8,16 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Added
 
+- `brainforge-markdown` Obsidian-flavored Markdown:
+  - `parse_document`: syntax tree with source spans for callouts (types, titles, folding),
+    `==highlights==`, tags, task lists, tables, footnotes, inline and display math, code
+    blocks, wikilinks and embeds with heading and block subpaths.
+  - `%%comments%%` (inline and multi-line) are dropped by both parsers; links and tags in
+    comments, code, math and escaped `\#text` are ignored.
+  - `Frontmatter`: typed properties (text, list, number, checkbox, date, date-time).
+  - `highlight_code`: syntax highlighting for code blocks with dark and light themes.
+  - Property tests over generated Markdown, a corpus of realistic notes, and parse
+    throughput benchmarks.
 - `brainforge-markdown`: one-pass metadata extraction with `pulldown-cmark`: wikilinks,
   embeds, Markdown links to vault files, inline and frontmatter tags, aliases, headings,
   block IDs.
