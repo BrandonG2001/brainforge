@@ -1,6 +1,6 @@
 //! Logging to a daily rolling file in the platform data directory.
 //!
-//! The level defaults to [`DEFAULT_LOG_FILTER`] and can be changed with the `RUST_LOG` environment
+//! The level defaults to `warn,brainforge=info` and can be changed with the `RUST_LOG` environment
 //! variable, e.g. `RUST_LOG=brainforge=debug`.
 
 use std::fs;
