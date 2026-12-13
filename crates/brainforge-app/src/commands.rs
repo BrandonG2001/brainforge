@@ -111,6 +111,8 @@ commands! {
     SourceMode, "view:source", "Switch to source mode", Global, [];
     LivePreviewMode, "view:live-preview", "Switch to live preview", Global, [];
     ShowFiles, "view:files", "Show file explorer", Global, [];
+    ShowSearch, "view:search", "Search in all files", Global, [keys(CTRL_SHIFT, Key::F)];
+    ReplaceInFiles, "search:replace", "Search and replace in all files", Global, [];
     ShowBookmarks, "view:bookmarks", "Show bookmarks", Global, [];
     ShowTags, "view:tags", "Show tags", Global, [];
     ShowProperties, "view:properties", "Show all properties", Global, [];

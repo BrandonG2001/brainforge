@@ -58,14 +58,6 @@ pub struct Switcher {
 }
 
 impl Switcher {
-    /// A switcher pre-filled with `query`.
-    pub fn with_query(query: String) -> Self {
-        Self {
-            list: ListState::with_query(query),
-            candidates: None,
-        }
-    }
-
     fn candidates(&mut self, vault: &Vault, generation: u64) -> &[Candidate] {
         if self
             .candidates

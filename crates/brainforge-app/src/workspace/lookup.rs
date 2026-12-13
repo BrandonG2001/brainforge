@@ -1,4 +1,5 @@
-//! Vault lookups the editor and reading view need: autocomplete, embeds, note text.
+//! Vault lookups the editor and reading view need: autocomplete, embeds, note text and
+//! embedded search results.
 
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ use crate::editor::{CompletionKind, CompletionSource, EmbedResolver};
 use crate::fuzzy::rank;
 use crate::media::file_uri;
 use crate::reading::ReadingResolver;
+use crate::search::{QueryBlock, QueryBlocks};
 
 /// Autocomplete candidates, built once per vault change.
 #[derive(Debug, Default)]
@@ -58,6 +60,8 @@ pub struct Lookup<'a> {
     pub names: &'a OnceCell<Names>,
     /// The note's own text, for `![[#Heading]]` self-embeds.
     pub current_text: Option<&'a str>,
+    /// Results of embedded `query` blocks.
+    pub queries: &'a QueryBlocks,
 }
 
 impl Lookup<'_> {
@@ -99,6 +103,10 @@ impl ReadingResolver for Lookup<'_> {
         }
         self.vault.read_text(self.resolve(target)?).ok()
     }
+
+    fn query(&self, ctx: &egui::Context, source: &str) -> QueryBlock {
+        self.queries.get(ctx, source)
+    }
 }
 
 #[cfg(test)]
@@ -117,12 +125,15 @@ mod tests {
         let vault = Vault::open(folder.path(), None).unwrap();
         let note = VaultPath::new("Home.md").unwrap();
         let names = OnceCell::new();
+        let service = crate::search::SearchService::start(folder.path(), None).unwrap();
+        let queries = QueryBlocks::new(service.handle().clone());
         let lookup = Lookup {
             vault: &vault,
             root: folder.path(),
             note: &note,
             names: &names,
             current_text: Some("self"),
+            queries: &queries,
         };
 
         assert_eq!(lookup.complete(CompletionKind::Note, "hme", 8), ["Home"]);

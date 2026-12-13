@@ -15,8 +15,8 @@ vaults and edits notes in source, live preview or reading view.
 
 - **Vaults:** the start screen opens a folder as a vault, creates a new one, or reopens a
   recent one. The last vault reopens at startup (Settings, in the ribbon, turns this off).
-- **Layout:** ribbon on the far left; a left sidebar with files, bookmarks, tags and
-  properties; tabs in the center; backlinks (linked and unlinked mentions), outgoing
+- **Layout:** ribbon on the far left; a left sidebar with files, search, bookmarks, tags
+  and properties; tabs in the center; backlinks (linked and unlinked mentions), outgoing
   links and outline on the right; status bar with word count and view mode at the bottom.
 - **Panes:** split right or down (drag the divider to resize), pin tabs, link two panes so
   links clicked in one open in the other, and move a tab to its own window. Each tab has
@@ -25,6 +25,11 @@ vaults and edits notes in source, live preview or reading view.
 - **File explorer:** sort by name or modified time, drag files and folders onto a folder
   to move them (links are updated), right-click for rename, delete, bookmark and more.
 - **Bookmarks** are shared with Obsidian (`.obsidian/bookmarks.json`).
+- **Search (Ctrl+Shift+F)** finds notes as you type and lists each file's matching lines
+  with the matches highlighted; click a line to jump to it. "Bookmark search" saves the
+  query. "Replace in files" previews every change, file by file, before making it.
+  Right-click a tag in the tags pane to search for it.
+- **Embedded searches:** a ` ```query ` code block shows live results in reading view.
 - **Command palette (Ctrl+P)** lists every action. **Hotkeys** can be changed in Settings,
   which warns when two commands share a shortcut.
 - **Themes:** dark (default), light, dark blue and gray, in Settings. Ctrl+scroll zooms.
@@ -55,8 +60,28 @@ vaults and edits notes in source, live preview or reading view.
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | `[[`, `#` | Autocomplete note names, tags |
 | Ctrl+click, Ctrl+hover | Follow a link, preview a link |
+| Ctrl+Shift+F | Search all files |
 
 Every shortcut can be changed in Settings.
+
+### Search syntax
+
+Words match at the start of a word anywhere in a note's name or text, ignoring case;
+several words must all appear. Combine terms with `OR`, exclude with `-term`, and group
+with parentheses.
+
+| Syntax | Finds notes |
+| --- | --- |
+| `"exact phrase"` | containing the phrase |
+| `/regex/` | matching a regular expression |
+| `file:name`, `path:folder` | by file name or path |
+| `tag:#tag` | with the tag (or a tag nested under it) |
+| `line:(a b)`, `block:(a b)`, `section:(a b)` | with the terms on one line, block or section |
+| `task:x`, `task-todo:x`, `task-done:x` | with a matching task (any, open, done) |
+| `[status]`, `[status:draft]` | with the property (and value) |
+
+The search index is kept next to the metadata cache, outside the vault, and only files
+that changed since the last run are re-read when a vault opens.
 
 ## Performance
 
@@ -86,6 +111,20 @@ Editor and rendering (`cargo bench -p brainforge-app --bench editor` and
 | Render a Mermaid flowchart to SVG | ~0.5 ms |
 | Sanitize an HTML block | ~7 µs |
 | Rank 20,000 file names for the quick switcher (parallel) | ~1.2 ms |
+
+Search on a generated 50,000-note vault (`cargo bench -p brainforge-search --bench search`):
+
+| Query | Time |
+| --- | --- |
+| `anvil` | ~6.3 ms |
+| `note 004217` | ~1.3 ms |
+| `anvil OR forge -brain` | ~8.7 ms |
+| `tag:#tag-7 -tag:#tag-3` | ~0.7 ms |
+| `[tags:tag-12]` | ~20 ms |
+| `"forge brain"` | ~4.7 ms |
+| `path:folder-003 tag:tag-1` | ~0.9 ms |
+| `line:(forge brain) tag:tag-2` | ~3.7 ms |
+| `/note 0042\d\d/` | ~11.6 ms |
 
 Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 

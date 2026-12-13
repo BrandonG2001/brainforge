@@ -16,5 +16,6 @@ pub mod media;
 pub mod palette;
 pub mod picker;
 pub mod reading;
+pub mod search;
 pub mod theme;
 pub mod workspace;
