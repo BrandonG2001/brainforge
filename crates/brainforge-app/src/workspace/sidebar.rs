@@ -25,6 +25,7 @@ use super::explorer::Revision;
 use super::util::display_name;
 use super::{Action, OpenIn, Workspace};
 use crate::editor::HitTarget;
+use crate::graph::GraphSource;
 use crate::search::highlighted_job;
 
 /// One view a sidebar can show.
@@ -46,6 +47,8 @@ pub enum SidebarView {
     OutgoingLinks,
     /// Headings of the active note.
     Outline,
+    /// Graph of the notes around the active note.
+    LocalGraph,
 }
 
 impl SidebarView {
@@ -60,6 +63,7 @@ impl SidebarView {
             Self::Backlinks => "Backlinks",
             Self::OutgoingLinks => "Outgoing",
             Self::Outline => "Outline",
+            Self::LocalGraph => "Graph",
         }
     }
 }
@@ -94,7 +98,7 @@ impl Sidebar {
         }
     }
 
-    /// The right sidebar: backlinks, outgoing links and outline.
+    /// The right sidebar: backlinks, outgoing links, outline and local graph.
     pub fn right() -> Self {
         Self {
             open: true,
@@ -102,6 +106,7 @@ impl Sidebar {
                 SidebarView::Backlinks,
                 SidebarView::OutgoingLinks,
                 SidebarView::Outline,
+                SidebarView::LocalGraph,
             ],
             active: SidebarView::Backlinks,
             width: 260.0,
@@ -575,6 +580,10 @@ impl Workspace {
         });
         let active = sidebar.active;
         ui.separator();
+        if active == SidebarView::LocalGraph {
+            // The graph fills the sidebar and handles its own scrolling (zoom).
+            return self.local_graph_view(ui, actions);
+        }
         ScrollArea::vertical()
             .id_salt(("brainforge-sidebar", left))
             .auto_shrink(false)
@@ -599,6 +608,7 @@ impl Workspace {
                 SidebarView::Backlinks => self.backlinks_view(ui, actions),
                 SidebarView::OutgoingLinks => self.outgoing_view(ui, actions),
                 SidebarView::Outline => self.outline_view(ui, actions),
+                SidebarView::LocalGraph => {}
             });
     }
 
@@ -729,6 +739,29 @@ impl Workspace {
                     how: OpenIn::Current,
                 });
             }
+        }
+    }
+
+    fn local_graph_view(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let Some(path) = self.active_path().cloned() else {
+            ui.weak("No file is open.");
+            return;
+        };
+        let source = GraphSource {
+            vault: &self.vault,
+            generation: self.generation,
+            search: self.search.handle(),
+            center: Some(&path),
+        };
+        if let Some(click) = self.local_graph.show(ui, &source) {
+            actions.push(Action::Open {
+                path: click.path,
+                how: if click.new_tab {
+                    OpenIn::NewTab
+                } else {
+                    OpenIn::Current
+                },
+            });
         }
     }
 

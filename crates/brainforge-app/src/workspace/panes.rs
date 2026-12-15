@@ -5,6 +5,7 @@ use egui::{CursorIcon, Id, Rect, Sense, Ui, UiBuilder, pos2};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{EditorMode, EditorState};
+use crate::graph::GraphView;
 use crate::media::FileView;
 
 /// Space between split panes, which is also the drag handle.
@@ -110,6 +111,8 @@ pub enum TabContent {
     Note(Box<NoteView>),
     /// An image, PDF, audio or other file.
     File(FileView),
+    /// The graph of the whole vault.
+    Graph(Box<GraphView>),
 }
 
 /// A tab in a pane.
@@ -140,7 +143,7 @@ impl Tab {
     pub fn note_view(&mut self) -> Option<&mut NoteView> {
         match &mut self.content {
             TabContent::Note(view) => Some(view),
-            TabContent::Empty | TabContent::File(_) => None,
+            TabContent::Empty | TabContent::File(_) | TabContent::Graph(_) => None,
         }
     }
 }

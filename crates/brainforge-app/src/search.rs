@@ -91,6 +91,19 @@ impl SearchHandle {
         spawn_job(ctx, move || handle.search(&query).map(Arc::new))
     }
 
+    /// Every file matching `query`, sorted by path (blocks while it searches).
+    ///
+    /// # Errors
+    ///
+    /// Returns the index error as text.
+    pub fn paths(&self, query: &Query) -> Result<Vec<String>, String> {
+        let root = &*self.root;
+        let texts = |path: &str| read_note(root, path);
+        self.index
+            .search(query, &texts)
+            .map_err(|error| error.to_string())
+    }
+
     /// Run `query` now: the matching files, with snippets for the first ones.
     ///
     /// # Errors
@@ -98,11 +111,7 @@ impl SearchHandle {
     /// Returns the index error as text.
     fn search(&self, query: &Query) -> Result<Hits, String> {
         let root = &*self.root;
-        let texts = |path: &str| read_note(root, path);
-        let paths = self
-            .index
-            .search(query, &texts)
-            .map_err(|error| error.to_string())?;
+        let paths = self.paths(query)?;
         let highlights = query.highlights();
         let files = paths
             .par_iter()
