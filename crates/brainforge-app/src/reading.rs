@@ -2,7 +2,7 @@
 //!
 //! Links are clickable, task boxes toggle the source, embeds show images and other
 //! notes (or one of their sections), code is highlighted and Mermaid blocks become
-//! diagrams.
+//! diagrams, and `query` blocks show live search results.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -22,6 +22,7 @@ use egui::{
 use crate::diagrams::DiagramCache;
 use crate::editor::HitTarget;
 use crate::editor::preview::{EditorStyle, is_image_path};
+use crate::search::{QueryBlock, show_hits};
 
 /// Embedded notes nest at most this deep (stops embed loops).
 const MAX_EMBED_DEPTH: usize = 3;
@@ -34,6 +35,13 @@ pub trait ReadingResolver {
     fn image_uri(&self, target: &str) -> Option<String>;
     /// Text of an embedded note.
     fn note_text(&self, target: &str) -> Option<String>;
+    /// Results of an embedded `query` block, searched in the background.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Repainted when a search finishes
+    /// * `source` - The block's text (the query)
+    fn query(&self, ctx: &egui::Context, source: &str) -> QueryBlock;
 }
 
 /// Something the reader did.
@@ -400,6 +408,9 @@ fn capitalize(text: &str) -> String {
 }
 
 fn code_block(ui: &mut Ui, language: Option<&str>, code: &str, env: &mut ReadingEnv<'_>) {
+    if language == Some("query") {
+        return query_block(ui, code, env);
+    }
     if language == Some("mermaid") {
         match env.diagrams.get(code, env.code_theme) {
             Ok(image) => {
@@ -429,6 +440,31 @@ fn code_block(ui: &mut Ui, language: Option<&str>, code: &str, env: &mut Reading
             job.wrap.max_width = ui.available_width();
             ui.label(job);
         });
+}
+
+/// An embedded search: its matching files and lines; clicking one opens the file.
+fn query_block(ui: &mut Ui, code: &str, env: &mut ReadingEnv<'_>) {
+    Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        match env.resolver.query(ui.ctx(), code.trim()) {
+            QueryBlock::Pending => {
+                ui.weak("Searching...");
+            }
+            QueryBlock::Error(error) => {
+                ui.label(RichText::new(error).color(env.style.error).small());
+            }
+            QueryBlock::Results(hits) => {
+                ui.weak(match hits.total {
+                    1 => "1 result".to_owned(),
+                    total => format!("{total} results"),
+                });
+                if let Some((path, _)) = show_hits(ui, &hits) {
+                    let target = HitTarget::Note(path.as_str().to_owned());
+                    env.actions.push(ReadingAction::Open(target));
+                }
+            }
+        }
+    });
 }
 
 fn show_html(ui: &mut Ui, html: &str, env: &mut ReadingEnv<'_>) {
@@ -860,7 +896,10 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
+    use brainforge_search::Query;
+
     use super::*;
+    use crate::search::{FileHits, Hits};
 
     struct Notes;
 
@@ -872,6 +911,24 @@ mod tests {
         fn note_text(&self, target: &str) -> Option<String> {
             (target == "Other")
                 .then(|| "# Intro\nskip\n## Part\nEmbedded part text\n# Next\nno".to_owned())
+        }
+
+        fn query(&self, _ctx: &egui::Context, source: &str) -> QueryBlock {
+            if source != "needle" {
+                return QueryBlock::Error(format!("bad query {source}"));
+            }
+            let hits = Hits {
+                total: 1,
+                files: vec![FileHits {
+                    path: brainforge_core::VaultPath::new("dir/Found.md").unwrap(),
+                    lines: brainforge_search::line_matches(
+                        &Query::parse("needle").unwrap().unwrap().highlights(),
+                        "a needle line",
+                        5,
+                    ),
+                }],
+            };
+            QueryBlock::Results(Arc::new(hits))
         }
     }
 
@@ -916,6 +973,26 @@ mod tests {
             harness.get_by_label("bold html");
             assert!(harness.query_by_label("skip").is_none());
         });
+    }
+
+    #[test]
+    fn query_blocks_list_results_and_open_them() {
+        let source = "```query\nneedle\n```\n\n```query\nbroken\n```\n";
+
+        let actions = render(source, |harness| {
+            harness.get_by_label("1 result");
+            harness.get_by_label("a needle line");
+            harness.get_by_label("bad query broken");
+            harness.get_by_label("dir/Found").click();
+            harness.run();
+        });
+
+        assert_eq!(
+            actions,
+            [ReadingAction::Open(HitTarget::Note(
+                "dir/Found.md".to_owned()
+            ))]
+        );
     }
 
     #[test]

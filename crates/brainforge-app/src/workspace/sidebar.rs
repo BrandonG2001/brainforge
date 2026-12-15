@@ -13,8 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use brainforge_core::{Vault, VaultIndex, VaultPath};
 use brainforge_markdown::{Frontmatter, PropertyValue};
 use egui::collapsing_header::CollapsingState;
-use egui::text::LayoutJob;
-use egui::{Button, CollapsingHeader, Context, FontId, ScrollArea, TextFormat, Ui};
+use egui::{Button, CollapsingHeader, Context, ScrollArea, Ui};
 // `prelude::*` brings rayon's parallel-iterator traits (`par_iter`) into scope.
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,12 +25,15 @@ use super::explorer::Revision;
 use super::util::display_name;
 use super::{Action, OpenIn, Workspace};
 use crate::editor::HitTarget;
+use crate::search::highlighted_job;
 
 /// One view a sidebar can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SidebarView {
     /// File explorer.
     Files,
+    /// Vault-wide search and replace.
+    Search,
     /// Bookmarked files, headings, folders and searches.
     Bookmarks,
     /// Every tag with its note count.
@@ -51,6 +53,7 @@ impl SidebarView {
     pub fn label(self) -> &'static str {
         match self {
             Self::Files => "Files",
+            Self::Search => "Search",
             Self::Bookmarks => "Bookmarks",
             Self::Tags => "Tags",
             Self::Properties => "Properties",
@@ -75,12 +78,13 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    /// The left sidebar: files, bookmarks, tags and properties.
+    /// The left sidebar: files, search, bookmarks, tags and properties.
     pub fn left() -> Self {
         Self {
             open: true,
             views: vec![
                 SidebarView::Files,
+                SidebarView::Search,
                 SidebarView::Bookmarks,
                 SidebarView::Tags,
                 SidebarView::Properties,
@@ -588,6 +592,7 @@ impl Workspace {
                         actions,
                     );
                 }
+                SidebarView::Search => self.search_view(ui, actions),
                 SidebarView::Bookmarks => self.bookmarks_view(ui, actions),
                 SidebarView::Tags => self.tags_view(ui, actions),
                 SidebarView::Properties => self.properties_view(ui, actions),
@@ -773,9 +778,10 @@ fn outline_entries(ui: &mut Ui, entries: &[OutlineEntry], actions: &mut Vec<Acti
     }
 }
 
-/// Draw a tag and, when expanded, its nested tags and notes.
+/// Draw a tag and, when expanded, its nested tags and notes; its context menu searches
+/// for it.
 fn tag_node(ui: &mut Ui, key: &str, node: &TagNode, index: &VaultIndex, actions: &mut Vec<Action>) {
-    CollapsingHeader::new(format!("#{}  {}", node.name, node.notes.len()))
+    let shown = CollapsingHeader::new(format!("#{}  {}", node.name, node.notes.len()))
         .id_salt(("brainforge-tag", key))
         .show(ui, |ui| {
             for (child_key, child) in &node.children {
@@ -793,6 +799,12 @@ fn tag_node(ui: &mut Ui, key: &str, node: &TagNode, index: &VaultIndex, actions:
                 }
             }
         });
+    shown.header_response.context_menu(|ui| {
+        if ui.button("Search for this tag").clicked() {
+            actions.push(Action::OpenSearch(format!("tag:#{key}")));
+            ui.close();
+        }
+    });
 }
 
 /// Draw mentions grouped by the note they are in.
@@ -801,12 +813,6 @@ fn mention_list(ui: &mut Ui, mentions: &[Mention], actions: &mut Vec<Action>) {
         ui.weak("None");
         return;
     }
-    let font = FontId::proportional(13.0);
-    let normal = TextFormat::simple(font.clone(), ui.visuals().text_color());
-    let marked = TextFormat {
-        background: ui.visuals().selection.bg_fill,
-        ..TextFormat::simple(font, ui.visuals().strong_text_color())
-    };
     // `chunk_by` yields runs of consecutive mentions from the same note.
     for group in mentions.chunk_by(|first, second| first.source == second.source) {
         let source = &group[0].source;
@@ -820,15 +826,11 @@ fn mention_list(ui: &mut Ui, mentions: &[Mention], actions: &mut Vec<Action>) {
             });
         }
         for mention in group {
-            let mut job = LayoutJob::default();
             let text = mention.context.trim_start();
             let offset = mention.context.len() - text.len();
             let highlight = mention.highlight.start.saturating_sub(offset)
                 ..mention.highlight.end.saturating_sub(offset);
-            job.append(&text[..highlight.start], 0.0, normal.clone());
-            job.append(&text[highlight.clone()], 0.0, marked.clone());
-            job.append(&text[highlight.end..], 0.0, normal.clone());
-            job.wrap.max_width = ui.available_width();
+            let job = highlighted_job(ui, text, std::slice::from_ref(&highlight));
             if ui.add(Button::new(job).frame(false)).clicked() {
                 actions.push(Action::OpenAt {
                     path: mention.source.clone(),

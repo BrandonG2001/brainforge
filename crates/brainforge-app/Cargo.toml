@@ -31,6 +31,8 @@ arboard = "3.7"
 # Vault engine and Markdown parsing.
 brainforge-core = { path = "../brainforge-core" }
 brainforge-markdown = { path = "../brainforge-markdown" }
+# Full-text search index and query language.
+brainforge-search = { path = "../brainforge-search" }
 # Platform config and data directories.
 directories = "6.0.0"
 # GUI framework (egui + native window).

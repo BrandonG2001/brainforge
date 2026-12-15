@@ -12,3 +12,26 @@ publish = false
 workspace = true
 
 [dependencies]
+# Tags and frontmatter properties of each note.
+brainforge-markdown = { path = "../brainforge-markdown" }
+# Verifies candidate notes on all cores.
+rayon = "1.12.0"
+# Phrase, word-start and `/regex/` matching with Unicode case folding.
+regex = "1.13.2"
+# Full-text index. Default features are off to avoid the C `zstd` library: `mmap` keeps
+# the index on disk between sessions, `lz4-compression` is pure Rust.
+tantivy = { version = "0.27.0", default-features = false, features = ["mmap", "lz4-compression"] }
+# Error types.
+thiserror = "2.0.21"
+
+[dev-dependencies]
+# Synthetic 50k-note vaults for benchmarks.
+brainforge-testkit = { path = "../brainforge-testkit" }
+# Benchmarks (`cargo bench`).
+criterion = "0.8.2"
+# Temporary folders for on-disk index tests.
+tempfile = "3.27.0"
+
+[[bench]]
+name = "search"
+harness = false

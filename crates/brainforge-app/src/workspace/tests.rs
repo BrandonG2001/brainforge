@@ -739,3 +739,129 @@ fn tabs_move_to_a_window_and_return_when_it_closes() {
     assert_eq!(harness.state().layout.panes()[0].tabs.len(), 2);
     assert_eq!(saved, SavedWorkspace::capture(harness.state()));
 }
+
+/// Wait until the search index has caught up with everything sent to it.
+fn index_settled(harness: &mut Harness<'_, Workspace>) {
+    harness.state().search.flush();
+    harness.run();
+}
+
+#[test]
+fn search_pane_groups_results_and_opens_the_clicked_line() {
+    let fixture = fixture();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    index_settled(&mut harness);
+
+    act(
+        &mut harness,
+        Action::OpenSearch("back tag:project".to_owned()),
+    );
+    wait_for(&mut harness, "1 file");
+    harness.get_by_label("Back to [[Home]] #project").click();
+    harness.run();
+
+    assert_eq!(harness.state().active_path(), Some(&path("Other.md")));
+    assert_eq!(cursor_line(harness.state_mut()), 2);
+}
+
+#[test]
+fn search_pane_runs_typed_queries_and_reports_errors() {
+    let fixture = fixture();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    index_settled(&mut harness);
+    run(&mut harness, Command::ShowSearch);
+
+    let query = harness.get_by_label("Query");
+    query.focus();
+    query.type_text("task-todo:task");
+    wait_for(&mut harness, "- [ ] task");
+    act(&mut harness, Action::OpenSearch("(open".to_owned()));
+    wait_for(&mut harness, "missing closing `)`");
+    assert!(harness.query_by_label("Bookmark search").is_none());
+
+    act(&mut harness, Action::OpenSearch("task".to_owned()));
+    wait_for(&mut harness, "1 file");
+    harness.get_by_label("Bookmark search").click();
+    harness.run();
+    let items = harness.state().bookmarks.items();
+    assert_eq!(
+        bookmarks::Bookmark::of(&items[items.len() - 1]),
+        bookmarks::Bookmark::Search("task")
+    );
+}
+
+#[test]
+fn saved_edits_are_searchable() {
+    let fixture = fixture();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    open(&mut harness, "Other.md");
+    type_into_editor(&mut harness, "zebra ");
+
+    run(&mut harness, Command::Save);
+    index_settled(&mut harness);
+    act(&mut harness, Action::OpenSearch("zebra".to_owned()));
+
+    wait_for(&mut harness, "1 file");
+}
+
+#[test]
+fn replace_previews_changes_and_applies_to_checked_files() {
+    let fixture = fixture();
+    fs::write(fixture.vault.path().join("Third.md"), "Home sweet home\n").unwrap();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    open(&mut harness, "Home.md");
+    run(&mut harness, Command::ToggleRightSidebar);
+    run(&mut harness, Command::ReplaceInFiles);
+
+    for (field, text) in [("Find", "home"), ("Replace with", "House")] {
+        let field = harness.get_by_label(field);
+        field.focus();
+        field.type_text(text);
+        harness.run();
+    }
+    harness.run();
+    harness.get_by_label("Match case").click();
+    harness.get_by_label("Preview").click();
+    wait_for(&mut harness, "Replace 1 matches in 1 files");
+    harness.get_by_label("Match case").click();
+    harness.get_by_label("Preview").click();
+    wait_for(&mut harness, "Replace 4 matches in 3 files");
+    harness.get_by_label("Third  (2)").click();
+    harness.run();
+    harness.get_by_label("Replace 2 matches in 2 files").click();
+    harness.run();
+
+    harness.get_by_label("Replaced 2 matches in 2 files.");
+    assert!(read(&fixture, "Home.md").starts_with("# House\n"));
+    assert_eq!(
+        harness.state().active_text().unwrap(),
+        read(&fixture, "Home.md")
+    );
+    assert_eq!(
+        read(&fixture, "Other.md"),
+        "# Other\n\nBack to [[House]] #project\n"
+    );
+    assert_eq!(read(&fixture, "Third.md"), "Home sweet home\n");
+}
+
+#[test]
+fn query_blocks_show_results_in_reading_view() {
+    let fixture = fixture();
+    fs::write(
+        fixture.vault.path().join("Queries.md"),
+        "```query\ntag:project\n```\n",
+    )
+    .unwrap();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    index_settled(&mut harness);
+    run(&mut harness, Command::ToggleLeftSidebar);
+    run(&mut harness, Command::ToggleRightSidebar);
+    open(&mut harness, "Queries.md");
+
+    run(&mut harness, Command::ToggleReadingView);
+    wait_for(&mut harness, "1 result");
+    harness.get_by_label("Other").click();
+    harness.run();
+
+    assert_eq!(harness.state().active_path(), Some(&path("Other.md")));
+}

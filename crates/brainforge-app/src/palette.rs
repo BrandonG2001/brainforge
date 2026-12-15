@@ -54,16 +54,6 @@ pub struct ListState {
     focused: bool,
 }
 
-impl ListState {
-    /// A list pre-filled with `query`.
-    pub fn with_query(query: impl Into<String>) -> Self {
-        Self {
-            query: query.into(),
-            ..Self::default()
-        }
-    }
-}
-
 /// Show a popup list in a modal and handle its keys.
 ///
 /// # Arguments

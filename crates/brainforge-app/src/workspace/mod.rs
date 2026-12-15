@@ -14,6 +14,7 @@ mod explorer;
 mod lookup;
 mod panes;
 mod persist;
+mod search;
 mod sidebar;
 mod switcher;
 mod util;
@@ -37,6 +38,7 @@ use self::explorer::Explorer;
 use self::lookup::{Lookup, Names};
 use self::panes::{Pane, PaneId, PaneTree, SplitAxis, Tab, TabContent};
 use self::persist::SavedWorkspace;
+use self::search::SearchPane;
 use self::sidebar::{Panels, Sidebar, SidebarView};
 use self::switcher::Switcher;
 use self::util::{create_linked_note, display_name, split_target, timestamp, unique_path};
@@ -49,6 +51,7 @@ use crate::media::{AudioOutput, FileView, file_uri};
 use crate::reading::{
     CodeCache, HOVER_PREVIEW_SIZE, ReadingAction, ReadingEnv, section, show_blocks, show_document,
 };
+use crate::search::{QueryBlocks, SearchService};
 
 /// How often the UI wakes up to poll the file watcher and autosave.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
@@ -123,8 +126,14 @@ enum Action {
     NewNoteIn(String),
     ToggleBookmark(VaultPath, Option<String>),
     BookmarkFolder(String),
+    BookmarkSearch(String),
     RemoveBookmark(Vec<usize>),
+    /// Show the search pane with this query.
     OpenSearch(String),
+    /// Save every note, then preview the search pane's replacement.
+    PreviewReplace,
+    /// Make the previewed replacements in the files still checked.
+    ApplyReplace,
     OpenExternal(VaultPath),
 }
 
@@ -176,6 +185,10 @@ pub struct Workspace {
     explorer: Explorer,
     bookmarks: Bookmarks,
     panels: Panels,
+    /// Keeps the search index in step with the vault.
+    search: SearchService,
+    search_pane: SearchPane,
+    queries: QueryBlocks,
     /// Autocomplete names; `OnceCell` builds them lazily on first use after a change.
     names: OnceCell<Names>,
     diagrams: DiagramCache,
@@ -230,6 +243,12 @@ impl Workspace {
             .inspect_err(|load_error| tracing::warn!(error = %format!("{load_error:#}"), "layout not restored"))
             .ok()
             .flatten();
+        let search_folder = cache_path
+            .as_deref()
+            .map(|path| path.with_extension("search"));
+        let search = SearchService::start(root, search_folder.as_deref())?;
+        search.sync(&vault);
+        let queries = QueryBlocks::new(search.handle().clone());
         Ok(Self {
             root: root.to_path_buf(),
             vault,
@@ -247,6 +266,9 @@ impl Workspace {
             explorer: Explorer::default(),
             bookmarks,
             panels: Panels::default(),
+            search,
+            search_pane: SearchPane::default(),
+            queries,
             names: OnceCell::new(),
             diagrams: DiagramCache::default(),
             code: CodeCache::default(),
@@ -456,6 +478,14 @@ impl Workspace {
                 }
             }
             Command::ShowFiles => self.show_view(SidebarView::Files),
+            Command::ShowSearch => {
+                self.show_view(SidebarView::Search);
+                self.search_pane.focus();
+            }
+            Command::ReplaceInFiles => {
+                self.show_view(SidebarView::Search);
+                self.search_pane.open_replace();
+            }
             Command::ShowBookmarks => self.show_view(SidebarView::Bookmarks),
             Command::ShowTags => self.show_view(SidebarView::Tags),
             Command::ShowProperties => self.show_view(SidebarView::Properties),
@@ -546,11 +576,13 @@ impl Workspace {
         self.next_id
     }
 
-    /// Note that the index changed; `structural` when files appeared, vanished or moved.
+    /// Note that the index changed; `structural` when files appeared, vanished or moved
+    /// (the search index then re-checks every file's stamp).
     fn invalidate(&mut self, structural: bool) {
         self.generation += 1;
         if structural {
             self.structure += 1;
+            self.search.sync(&self.vault);
         }
         self.names = OnceCell::new();
     }
@@ -633,6 +665,7 @@ impl Workspace {
             self.error = Some(format!("Cannot save {path}: {error:#}"));
         }
         self.invalidate(false);
+        self.search.update(&self.vault, [path]);
     }
 
     /// Drop a note's document when no tab shows it any more (after saving it).
@@ -1120,6 +1153,9 @@ impl Workspace {
                 .zip(indexed_before)
                 .any(|(path, before)| !before || self.vault.index().id(path).is_none());
         self.invalidate(structural);
+        if !structural {
+            self.search.update(&self.vault, changes.paths());
+        }
         for (path, doc) in &mut self.docs {
             let touched = changes.needs_rescan()
                 || changes
@@ -1316,11 +1352,24 @@ impl Workspace {
                 self.bookmarks.add(bookmarks::Bookmark::Folder(&folder));
                 self.save_bookmarks();
             }
+            Action::BookmarkSearch(query) => {
+                self.bookmarks.add(bookmarks::Bookmark::Search(&query));
+                self.save_bookmarks();
+            }
             Action::RemoveBookmark(location) => {
                 self.bookmarks.remove(&location);
                 self.save_bookmarks();
             }
-            Action::OpenSearch(query) => self.switcher = Some(Switcher::with_query(query)),
+            Action::OpenSearch(query) => {
+                self.search_pane.set_query(query);
+                self.show_view(SidebarView::Search);
+            }
+            Action::PreviewReplace => {
+                self.save_all(false);
+                self.search_pane
+                    .preview_replace(ctx, &self.vault, &self.root);
+            }
+            Action::ApplyReplace => self.apply_replace(),
             Action::OpenExternal(path) => opener(&path.to_fs_path(&self.root).to_string_lossy()),
         }
     }
@@ -1451,6 +1500,7 @@ impl Workspace {
                     note: &path,
                     names: &self.names,
                     current_text: None,
+                    queries: &self.queries,
                 };
                 if view.reading {
                     let (text, document) = doc.rendered();
@@ -1796,6 +1846,7 @@ impl Workspace {
             note: &hover.path,
             names: &self.names,
             current_text: Some(&hover.text),
+            queries: &self.queries,
         };
         let response = Area::new(Id::unique("brainforge-hover-preview"))
             .order(Order::Foreground)

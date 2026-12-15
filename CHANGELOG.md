@@ -8,6 +8,22 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Added
 
+- Search (Phase 5):
+  - `brainforge-search`: a tantivy index of note text, names, tags, properties and paths,
+    stored next to the metadata cache and updated incrementally (only files whose
+    modification time or size changed are re-read).
+  - Query language: words, `"phrases"`, `/regex/`, `OR`, `-` exclusion, parentheses,
+    `file:`, `path:`, `tag:`, `line:`, `block:`, `section:`, `task:`, `task-todo:`,
+    `task-done:` and `[property:value]`. The index narrows candidates and the rest are
+    checked in parallel; typical queries take under 25 ms on 50,000 notes.
+  - Search pane (Ctrl+Shift+F) with results grouped by file, highlighted matching lines,
+    click-to-jump, live re-runs as notes change, and "Bookmark search".
+  - Vault-wide search and replace with a per-file preview (regex with `$1` groups, match
+    case, whole word); open notes change in their editor so the change can be undone.
+  - ` ```query ` code blocks show live search results in reading view.
+  - "Search for this tag" in the tags pane's context menu; search bookmarks open the
+    search pane.
+  - Query-latency benchmarks on a 50,000-note vault.
 - Navigation and workspace (Phase 4):
   - Horizontal and vertical splits with draggable dividers; a note open in several panes
     shares one document, with its own cursor and scroll position per tab.
