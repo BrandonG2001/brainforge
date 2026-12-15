@@ -8,6 +8,20 @@ All notable changes to BrainForge are recorded here. The format follows
 
 ### Added
 
+- Graph view (Phase 6):
+  - Global graph (Ctrl+G) in a tab, restored with the layout, and a local graph of the
+    active note in the right sidebar with a depth of one to five links.
+  - Force-directed layout (link springs, Barnes-Hut repulsion computed in parallel with
+    rayon, centering) on its own thread, paced to the frame rate and stopping once it
+    settles.
+  - Filters: search query, tags, attachments, existing files only, orphans; color groups
+    by search query; display settings (node size, link thickness, arrows, label fade) and
+    force sliders.
+  - Pan, zoom around the pointer, drag nodes, hover to highlight neighbors, click to open.
+  - Custom painter: one anti-aliased mesh per frame with viewport culling and simpler
+    shapes for tiny nodes; labels fade in with zoom.
+  - Frame benchmarks at 10,000 nodes: a layout step takes ~5 ms and a frame's mesh
+    ~2.3 ms, within the 16 ms budget for 60 FPS.
 - Search (Phase 5):
   - `brainforge-search`: a tantivy index of note text, names, tags, properties and paths,
     stored next to the metadata cache and updated incrementally (only files whose

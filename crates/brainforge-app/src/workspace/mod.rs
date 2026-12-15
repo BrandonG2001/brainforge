@@ -47,6 +47,7 @@ use crate::commands::Command;
 use crate::diagrams::DiagramCache;
 use crate::editor::buffer::{EditKind, ViewId};
 use crate::editor::{EditorEnv, EditorMode, EditorState, HitTarget};
+use crate::graph::{GraphSource, GraphView};
 use crate::media::{AudioOutput, FileView, file_uri};
 use crate::reading::{
     CodeCache, HOVER_PREVIEW_SIZE, ReadingAction, ReadingEnv, section, show_blocks, show_document,
@@ -189,6 +190,8 @@ pub struct Workspace {
     search: SearchService,
     search_pane: SearchPane,
     queries: QueryBlocks,
+    /// The active note's neighborhood, shown in a sidebar.
+    local_graph: GraphView,
     /// Autocomplete names; `OnceCell` builds them lazily on first use after a change.
     names: OnceCell<Names>,
     diagrams: DiagramCache,
@@ -269,6 +272,7 @@ impl Workspace {
             search,
             search_pane: SearchPane::default(),
             queries,
+            local_graph: GraphView::new(true),
             names: OnceCell::new(),
             diagrams: DiagramCache::default(),
             code: CodeCache::default(),
@@ -318,7 +322,7 @@ impl Workspace {
             .flat_map(|pane| &pane.tabs)
             .any(|tab| match &tab.content {
                 TabContent::Note(view) => editor_id(view.editor.view()) == focused,
-                TabContent::Empty | TabContent::File(_) => false,
+                TabContent::Empty | TabContent::File(_) | TabContent::Graph(_) => false,
             })
     }
 
@@ -492,6 +496,8 @@ impl Workspace {
             Command::ShowBacklinks => self.show_view(SidebarView::Backlinks),
             Command::ShowOutgoingLinks => self.show_view(SidebarView::OutgoingLinks),
             Command::ShowOutline => self.show_view(SidebarView::Outline),
+            Command::ShowLocalGraph => self.show_view(SidebarView::LocalGraph),
+            Command::OpenGraph => self.open_graph(),
             Command::BookmarkFile => {
                 if let Some(path) = active_path {
                     self.toggle_bookmark(&path, None);
@@ -1010,6 +1016,21 @@ impl Workspace {
         }
     }
 
+    /// Open the vault's graph in a new tab of the active pane.
+    fn open_graph(&mut self) {
+        if self.pane(self.active_pane).is_none() {
+            self.active_pane = self.layout.panes()[0].id;
+        }
+        let pane = self.active_pane;
+        if let Some(index) = self.add_tab(pane)
+            && let Some(tab) = self
+                .pane_mut(pane)
+                .and_then(|pane| pane.tabs.get_mut(index))
+        {
+            tab.content = TabContent::Graph(Box::new(GraphView::new(false)));
+        }
+    }
+
     fn show_view(&mut self, view: SidebarView) {
         for sidebar in [&mut self.left, &mut self.right] {
             if sidebar.select(view) {
@@ -1475,21 +1496,38 @@ impl Workspace {
             empty_pane(ui, pane_id, None, actions);
             return;
         };
-        let Some(path) = tab.history.current().cloned() else {
-            empty_pane(ui, pane_id, Some(pane.active), actions);
-            return;
-        };
-        match &mut tab.content {
-            TabContent::Empty => {
+        let path = tab.history.current().cloned();
+        match (&mut tab.content, path) {
+            (TabContent::Graph(graph), _) => {
+                let source = GraphSource {
+                    vault: &self.vault,
+                    generation: self.generation,
+                    search: self.search.handle(),
+                    center: None,
+                };
+                // The graph keeps its tab: notes open next to it (Ctrl: in a split).
+                if let Some(click) = graph.show(ui, &source) {
+                    actions.push(Action::Open {
+                        path: click.path,
+                        how: if click.new_tab {
+                            OpenIn::Split(SplitAxis::Horizontal)
+                        } else {
+                            OpenIn::NewTab
+                        },
+                    });
+                }
+            }
+            (_, None) => empty_pane(ui, pane_id, Some(pane.active), actions),
+            (TabContent::Empty, Some(path)) => {
                 ui.weak(format!("{path} could not be opened."));
             }
-            TabContent::File(view) => {
+            (TabContent::File(view), Some(_)) => {
                 let opener = io.opener;
                 view.show(ui, &mut self.audio, &|file: &Path| {
                     opener(&file.to_string_lossy())
                 });
             }
-            TabContent::Note(view) => {
+            (TabContent::Note(view), Some(path)) => {
                 let Some(doc) = self.docs.get_mut(&path) else {
                     return;
                 };
@@ -1637,7 +1675,11 @@ impl Workspace {
             && path
                 .and_then(|path| self.docs.get(path))
                 .is_some_and(NoteDoc::is_dirty);
-        let name = path.map_or("New tab", display_name);
+        let name = match (&tab.content, path) {
+            (TabContent::Graph(_), _) => "Graph view",
+            (_, Some(path)) => display_name(path),
+            (_, None) => "New tab",
+        };
         let title = if dirty {
             format!("{name} *")
         } else {

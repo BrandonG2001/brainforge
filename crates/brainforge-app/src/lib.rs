@@ -10,6 +10,7 @@ pub mod config;
 pub mod diagrams;
 pub mod editor;
 pub mod fuzzy;
+pub mod graph;
 pub mod icons;
 pub mod logging;
 pub mod media;

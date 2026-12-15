@@ -865,3 +865,152 @@ fn query_blocks_show_results_in_reading_view() {
 
     assert_eq!(harness.state().active_path(), Some(&path("Other.md")));
 }
+
+/// The graph shown in the active tab.
+fn graph_tab(workspace: &Workspace) -> &GraphView {
+    let pane = workspace.pane(workspace.active_pane).unwrap();
+    match &pane.active_tab().unwrap().content {
+        TabContent::Graph(graph) => graph,
+        TabContent::Empty | TabContent::Note(_) | TabContent::File(_) => panic!("not a graph tab"),
+    }
+}
+
+/// Run frames until the graph's layout has come to rest.
+fn settle(harness: &mut Harness<'_, Workspace>, graph: impl Fn(&Workspace) -> &GraphView) {
+    for _ in 0..500 {
+        harness.run();
+        if graph(harness.state()).rested() {
+            // One more frame draws the final positions.
+            harness.run();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("the graph layout never settled");
+}
+
+/// Click the primary button at a screen position.
+fn click_at(harness: &mut Harness<'_, Workspace>, position: Pos2) {
+    harness.hover_at(position);
+    harness.run();
+    harness.drag_at(position);
+    harness.step();
+    harness.drop_at(position);
+    harness.run();
+}
+
+#[test]
+fn graph_tab_shows_the_vault_and_opens_clicked_notes_beside_it() {
+    let fixture = fixture();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+
+    run(&mut harness, Command::OpenGraph);
+    settle(&mut harness, graph_tab);
+    let mut keys = graph_tab(harness.state()).node_keys();
+    keys.sort_unstable();
+    assert_eq!(keys, ["Home.md", "Other.md"]);
+    harness.get_by_role_and_label(Role::Image, "Graph view");
+    let other = graph_tab(harness.state())
+        .node_screen_pos("Other.md")
+        .unwrap();
+    click_at(&mut harness, other);
+
+    let pane = harness.state().pane(harness.state().active_pane).unwrap();
+    assert_eq!(pane.tabs.len(), 2);
+    assert!(matches!(pane.tabs[0].content, TabContent::Graph(_)));
+    assert_eq!(harness.state().active_path(), Some(&path("Other.md")));
+}
+
+#[test]
+fn dragging_a_node_moves_it_and_settings_change_the_graph() {
+    let fixture = fixture();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    run(&mut harness, Command::OpenGraph);
+    settle(&mut harness, graph_tab);
+
+    let home = graph_tab(harness.state())
+        .node_screen_pos("Home.md")
+        .unwrap();
+    harness.hover_at(home);
+    harness.run();
+    harness.drag_at(home);
+    harness.step();
+    let target = home + vec2(-80.0, 40.0);
+    harness.hover_at(target);
+    harness.step();
+    let dragged = graph_tab(harness.state())
+        .node_screen_pos("Home.md")
+        .unwrap();
+    harness.drop_at(target);
+    harness.run();
+    assert!((dragged - target).length() < 1.0, "node at {dragged:?}");
+
+    harness.get_by_label("Graph settings").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::CheckBox, "Tags")
+        .click();
+    harness.get_by_label("Existing files only").click();
+    settle(&mut harness, graph_tab);
+    let mut keys = graph_tab(harness.state()).node_keys();
+    keys.sort_unstable();
+    assert_eq!(keys, ["#project", "?missing", "Home.md", "Other.md"]);
+
+    let filter = harness.get_by_label("Search files");
+    filter.focus();
+    filter.type_text("file:Home");
+    for _ in 0..200 {
+        harness.run();
+        if graph_tab(harness.state()).node_keys() == ["Home.md", "?missing"] {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!(
+        "filter never applied: {:?}",
+        graph_tab(harness.state()).node_keys()
+    );
+}
+
+#[test]
+fn local_graph_follows_the_active_note() {
+    let fixture = fixture();
+    fs::write(fixture.vault.path().join("Far.md"), "[[Other]]").unwrap();
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    open(&mut harness, "Home.md");
+
+    run(&mut harness, Command::ShowLocalGraph);
+    settle(&mut harness, |workspace| &workspace.local_graph);
+    let mut near: Vec<String> = harness
+        .state()
+        .local_graph
+        .node_keys()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    near.sort_unstable();
+    open(&mut harness, "Far.md");
+    settle(&mut harness, |workspace| &workspace.local_graph);
+    let mut far = harness.state().local_graph.node_keys();
+    far.sort_unstable();
+
+    assert_eq!(near, ["Home.md", "Other.md"]);
+    assert_eq!(far, ["Far.md", "Other.md"]);
+    harness.get_by_label("Local graph");
+}
+
+#[test]
+fn graph_tabs_are_restored_with_the_layout() {
+    let fixture = fixture();
+    {
+        let mut harness = harness(&fixture, FakeClipboard::default());
+        run(&mut harness, Command::OpenGraph);
+        harness.state_mut().close();
+    }
+
+    let mut harness = harness(&fixture, FakeClipboard::default());
+    harness.run();
+
+    graph_tab(harness.state());
+    harness.get_by_role_and_label(Role::Image, "Graph view");
+}

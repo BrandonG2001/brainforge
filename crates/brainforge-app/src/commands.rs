@@ -119,6 +119,8 @@ commands! {
     ShowBacklinks, "view:backlinks", "Show backlinks", Global, [];
     ShowOutgoingLinks, "view:outgoing-links", "Show outgoing links", Global, [];
     ShowOutline, "view:outline", "Show outline", Global, [];
+    OpenGraph, "graph:open", "Open graph view", Global, [keys(CTRL, Key::G)];
+    ShowLocalGraph, "graph:open-local", "Open local graph", Global, [];
     BookmarkFile, "bookmarks:file", "Bookmark current file", Global, [];
     BookmarkHeading, "bookmarks:heading", "Bookmark heading at cursor", Editor, [];
     OpenSettings, "app:settings", "Open settings", Global, [keys(CTRL, Key::Comma)];

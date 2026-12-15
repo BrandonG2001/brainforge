@@ -20,6 +20,10 @@ path = "src/main.rs"
 name = "editor"
 harness = false
 
+[[bench]]
+name = "graph"
+harness = false
+
 [lints]
 workspace = true
 

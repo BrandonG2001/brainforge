@@ -14,6 +14,7 @@ use super::panes::{Pane, PaneId, PaneTree, SplitAxis, Tab, TabContent};
 use super::sidebar::{Sidebar, SidebarView};
 use super::util::write_vault_file;
 use crate::editor::EditorMode;
+use crate::graph::GraphView;
 
 /// Where the layout is saved, relative to the vault.
 const WORKSPACE_FILE: &str = ".brainforge/workspace.json";
@@ -32,6 +33,9 @@ struct SavedTab {
     source: bool,
     #[serde(default)]
     scroll: f32,
+    /// The tab shows the graph view.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    graph: bool,
 }
 
 /// A pane tree.
@@ -108,7 +112,7 @@ fn capture_tab(tab: &Tab) -> SavedTab {
                 view.editor.scroll_offset()
             },
         ),
-        TabContent::Empty | TabContent::File(_) => (false, false, 0.0),
+        TabContent::Empty | TabContent::File(_) | TabContent::Graph(_) => (false, false, 0.0),
     };
     SavedTab {
         path,
@@ -116,6 +120,7 @@ fn capture_tab(tab: &Tab) -> SavedTab {
         reading,
         source,
         scroll,
+        graph: matches!(tab.content, TabContent::Graph(_)),
     }
 }
 
@@ -280,6 +285,9 @@ fn build_tree(
                 }
                 let mut tab = Tab::new(workspace.next_id());
                 tab.pinned = saved_tab.pinned;
+                if saved_tab.graph {
+                    tab.content = TabContent::Graph(Box::new(GraphView::new(false)));
+                }
                 if let Some(path) = path {
                     tab.history.push(path);
                     views.push((pane.id, pane.tabs.len(), saved_tab.clone()));

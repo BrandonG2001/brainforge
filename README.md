@@ -17,7 +17,7 @@ vaults and edits notes in source, live preview or reading view.
   recent one. The last vault reopens at startup (Settings, in the ribbon, turns this off).
 - **Layout:** ribbon on the far left; a left sidebar with files, search, bookmarks, tags
   and properties; tabs in the center; backlinks (linked and unlinked mentions), outgoing
-  links and outline on the right; status bar with word count and view mode at the bottom.
+  links, outline and local graph on the right; status bar with word count and view mode at the bottom.
 - **Panes:** split right or down (drag the divider to resize), pin tabs, link two panes so
   links clicked in one open in the other, and move a tab to its own window. Each tab has
   back/forward history. Panes, tabs, sidebars and scroll positions are restored when the
@@ -29,6 +29,13 @@ vaults and edits notes in source, live preview or reading view.
   with the matches highlighted; click a line to jump to it. "Bookmark search" saves the
   query. "Replace in files" previews every change, file by file, before making it.
   Right-click a tag in the tags pane to search for it.
+- **Graph view (Ctrl+G)** shows every note as a dot and every link as a line. Scroll to
+  zoom, drag the background to pan, drag a dot to move it, hover to highlight its
+  neighbors, and click to open the note in a new tab (Ctrl+click: in a split). "Graph
+  settings" filters by search query, shows tags, attachments, orphans and missing notes,
+  colors groups of notes by query, and adjusts sizes, arrows, label fading and the layout
+  forces. The **local graph** in the right sidebar shows the active note's neighborhood,
+  up to five links away.
 - **Embedded searches:** a ` ```query ` code block shows live results in reading view.
 - **Command palette (Ctrl+P)** lists every action. **Hotkeys** can be changed in Settings,
   which warns when two commands share a shortcut.
@@ -61,6 +68,7 @@ vaults and edits notes in source, live preview or reading view.
 | `[[`, `#` | Autocomplete note names, tags |
 | Ctrl+click, Ctrl+hover | Follow a link, preview a link |
 | Ctrl+Shift+F | Search all files |
+| Ctrl+G | Graph view |
 
 Every shortcut can be changed in Settings.
 
@@ -125,6 +133,16 @@ Search on a generated 50,000-note vault (`cargo bench -p brainforge-search --ben
 | `path:folder-003 tag:tag-1` | ~0.9 ms |
 | `line:(forge brain) tag:tag-2` | ~3.7 ms |
 | `/note 0042\d\d/` | ~11.6 ms |
+
+Graph view at 10,000 nodes and 30,000 links (`cargo bench -p brainforge-app --bench graph`);
+a 60 FPS frame has 16 ms:
+
+| Work | Thread | Time |
+| --- | --- | --- |
+| One layout step (Barnes-Hut, parallel) | layout | ~5.2 ms |
+| Frame mesh with the whole graph in view | UI | ~2.3 ms |
+| Frame mesh zoomed in (off-screen items culled) | UI | ~0.9 ms |
+| Hover hit test | UI | ~0.02 ms |
 
 Measured on a 20-thread x86-64 Windows desktop with a warm OS file cache.
 
